@@ -85,9 +85,10 @@ npm start
 
 ## Windows 单文件 exe
 
-仓库的 GitHub Releases 提供 v2.1.0 的 `工作台.exe`（内置 Node 24 运行时、服务端、前端与 cloudflared，约 164 MB）：
+仓库的 GitHub Releases 提供 v2.1.0 的 Windows 单文件版 `collab-workbench-v2.1.0-win-x64.exe`（即 `工作台.exe`，内置 Node 24 运行时、服务端、前端与 cloudflared，约 164 MB；下载后可自行改名）：
 
 - 下载地址：[Releases](https://github.com/sudolord-zephyr/collab-workbench/releases)
+- 中文使用说明附件：`USAGE.zh-CN.md`（仓库内也有 [使用说明.md](使用说明.md)）
 - 双击后进入本机管理页 `http://127.0.0.1:8080/`，管理口令在 exe 同级 `数据/control/admin-code.txt`。
 - 建议安装布局：
 
