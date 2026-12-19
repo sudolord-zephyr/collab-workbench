@@ -1,0 +1,62 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# MATHWORK 数模协作工作台 · frp 服务端配置模板（frps）
+# 放在云服务器（Linux 常见）上运行：./frps -c frps.toml
+# 适用 frp v0.52+ 的 TOML 格式；改名去掉 .example 后再改内容。
+# 云服务器安全组/防火墙必须放行：7000（frp 控制）、80/443（HTTP/HTTPS 穿透）
+# 详细步骤见 docs/公网协作方案.md 第 3.2 节
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── 1. 监听与端口（必改/必核对）─────────────────────────────────────────────
+# frp 控制端口（frpc 连这里），不要对公网随意扩大暴露面，仅放行给固定来源更安全
+bindPort = 7000
+
+# HTTP 穿透入口（frpc 里 type = "http" 的 customDomains 走这里）
+vhostHTTPPort = 80
+# HTTPS 穿透入口（需要证书；推荐由 Nginx/Caddy 终止 TLS 后转发到 80，见文档）
+vhostHTTPSPort = 443
+
+# ── 2. 鉴权（必改，与 frpc.toml 完全一致）──────────────────────────────────
+auth.method = "token"
+auth.token = "请填写一个不小于32位的随机串_必须与客户端一致"
+
+# ── 3. 安全限制（强烈建议保留）──────────────────────────────────────────────
+# 只允许客户端申请 18080~18100 这段 TCP 端口，避免被当成任意端口跳板
+allowPorts = [
+  { start = 18080, end = 18100 }
+]
+
+# 控制连接与用户连接的最大连接数（按队友规模调整）
+transport.maxPoolCount = 10
+transport.maxPortsPerClient = 5
+# 强制客户端使用 TLS（配合 frpc 的 transport.tls.enable = true）
+transport.tls.force = true
+
+# ── 4. 日志 ─────────────────────────────────────────────────────────────────
+log.to = "./frps.log"
+log.level = "info"
+log.maxDays = 7
+
+# ── 5. 管理面板（建议只监听 127.0.0.1，用 SSH 隧道访问）──────────────────────
+webServer.addr = "127.0.0.1"
+webServer.port = 7500
+webServer.user = "admin"
+webServer.password = "改成强口令"
+
+# ── 6. 子域名模式（可选）────────────────────────────────────────────────────
+# 如果不想为每个服务配 customDomains，可用泛解析：
+#   frpc.toml 里 subdomain = "mathwork"
+#   DNS 添加 *.frp.你的域名.com → 服务器 IP 后，这里写：
+# subdomainHost = "frp.你的域名.com"
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 运维提示
+# 1) 启动：
+#      ./frps -c frps.toml
+#    常驻（Linux systemd）：
+#      sudo cp frps.service /etc/systemd/system/
+#      sudo systemctl daemon-reload && sudo systemctl enable --now frps
+# 2) TLS 终止推荐用 Caddy/Nginx 反代到 127.0.0.1:80 或 vhostHTTPPort，
+#    这样工作台服务端无需 MW_TLS_*，浏览器侧仍是 HTTPS（WSS 自动就位）。
+# 3) frp 只做穿透，不提供鉴权；工作台自身的 token + 口令限流才是最外层防线。
+# 4) 公网下 SMB 不可用，文件走网页共享库（支持分片续传）。
+# ═══════════════════════════════════════════════════════════════════════════

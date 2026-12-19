@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+web/node_modules/
+
+# build output
+dist/
+web/dist/
+
+# runtime / local data (never commit)
+workspace/
+share/
+runtime/
+数据/
+_out/
+code.txt
+server.log*
+*.log
+tests/*.log
+
+# bundling / binaries
+tools/bin/
+start.exe
+
+# local tooling / IDE
+/.specify/
+/specs/
+.memsearch/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

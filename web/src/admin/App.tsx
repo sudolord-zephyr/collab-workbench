@@ -1,0 +1,1057 @@
+import React from 'react';
+import { api, ApiError, fmtBytes, randomCode, statusText, GuestAdmin, HubState, Workspace, WsMode } from './api';
+import { copyText } from '../lib/util';
+
+type ConfirmReq = {
+  type: 'confirm';
+  title: string;
+  body: React.ReactNode;
+  confirmText?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+};
+
+type Modal =
+  | { type: 'create' }
+  | { type: 'rename'; ws: Workspace }
+  | { type: 'archive'; ws: Workspace }
+  | { type: 'logs'; ws: Workspace }
+  | { type: 'guests'; ws: Workspace }
+  | ConfirmReq
+  | null;
+
+function inviteText(ws: Workspace): string {
+  const lines = [`【工作台】${ws.name}`];
+  if (ws.publicUrl) lines.push(`公网地址：${ws.publicUrl}`);
+  else if (ws.localUrl) lines.push(`访问地址：${ws.localUrl}`);
+  lines.push(`登录口令：${ws.code}`);
+  return lines.join('\n');
+}
+
+/* ============================== 通用弹窗 ============================== */
+/** 同一时刻只有一个弹窗，用栈保证 Escape 只关闭最上层 */
+const modalStack: number[] = [];
+let modalSeq = 0;
+
+function ModalShell({
+  title, titleExtra, wide, onClose, canClose = true, children,
+}: {
+  title: string;
+  titleExtra?: React.ReactNode;
+  wide?: boolean;
+  onClose: () => void;
+  canClose?: boolean;
+  children: React.ReactNode;
+}) {
+  const uid = React.useRef(++modalSeq).current;
+  const titleId = `hub-modal-title-${uid}`;
+  const boxRef = React.useRef<HTMLDivElement>(null);
+  const closeRef = React.useRef(onClose);
+  const canCloseRef = React.useRef(canClose);
+  closeRef.current = onClose;
+  canCloseRef.current = canClose;
+
+  React.useEffect(() => {
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalStack.push(uid);
+
+    // 初始焦点：优先带 autofocus 的输入框，其次任意输入控件，最后任意按钮
+    const box = boxRef.current;
+    const target = box?.querySelector<HTMLElement>('[autofocus]')
+      || box?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select')
+      || box?.querySelector<HTMLElement>('button');
+    target?.focus();
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (modalStack[modalStack.length - 1] !== uid) return;
+      if (!canCloseRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeRef.current();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      const i = modalStack.lastIndexOf(uid);
+      if (i >= 0) modalStack.splice(i, 1);
+      // 关闭后把焦点还给触发弹窗的按钮
+      if (prevFocus && prevFocus.isConnected) {
+        try { prevFocus.focus(); } catch { /* noop */ }
+      }
+    };
+  }, [uid]);
+
+  const onMaskDown = (e: React.MouseEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (!canCloseRef.current) return;
+    closeRef.current();
+  };
+
+  return (
+    <div className="hub-mask" onMouseDown={onMaskDown}>
+      <div
+        ref={boxRef}
+        className={`hub-modal${wide ? ' wide' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <div className="hub-modal-title" id={titleId}>
+          <span>{title}</span>
+          {titleExtra}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ============================== 登录 ============================== */
+function Login({ onLogin, notice }: { onLogin: (code: string) => Promise<void>; notice?: string }) {
+  const [code, setCode] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!code.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onLogin(code.trim());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '登录失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="hub-login">
+      <form className="hub-login-card" onSubmit={submit}>
+        <div className="hub-logo">工作台</div>
+        <div className="hub-sub">工作台管理 · 仅本机可访问</div>
+        {notice && <div className="hub-warn" role="status">{notice}</div>}
+        <label className="hub-field">
+          <span>管理口令</span>
+          <input
+            autoFocus
+            type="password"
+            inputMode="numeric"
+            autoComplete="current-password"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="请输入管理口令"
+          />
+        </label>
+        {error && <div className="hub-error">{error}</div>}
+        <button className="hub-btn primary block" type="submit" disabled={busy}>
+          {busy ? '登录中…' : '进入工作台管理'}
+        </button>
+        <div className="hub-hint">
+          管理口令保存在 exe 同级「数据\control\admin-code.txt」；首次运行会自动生成。
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* ============================== 新建弹窗 ============================== */
+function CreateModal({
+  root, competitionRoot, onClose, onCreated, notify,
+}: {
+  root: string;
+  competitionRoot?: string;
+  onClose: () => void;
+  onCreated: (ws: Workspace) => void;
+  notify: (kind: 'ok' | 'err', text: string) => void;
+}) {
+  const [name, setName] = React.useState('');
+  const [mode, setMode] = React.useState<WsMode>('public');
+  const [code, setCode] = React.useState(() => randomCode());
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [step, setStep] = React.useState('');
+  const [competition, setCompetition] = React.useState(false);
+  const [materials, setMaterials] = React.useState<File[]>([]);
+
+  const baseDir = competition ? (competitionRoot || `${root.replace(/[\\/]+$/, '')}\\题`) : root;
+  const previewDir = `${baseDir.replace(/[\\/]+$/, '')}\\${name.trim() || '工作台名称'}`;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!name.trim()) { setError('请输入工作台名称'); return; }
+    setBusy(true);
+    setError('');
+    setStep(mode === 'public' ? '正在创建目录并建立 Cloudflare 隧道（首次约 10~30 秒）…' : '正在创建目录并启动服务…');
+    try {
+      const r = await api.create({ name: name.trim(), mode, code: code.trim(), competition });
+      if (competition && materials.length) {
+        setStep('正在上传赛题/材料到 workspace\\materials…');
+        try {
+          await api.uploadMaterials(r.ws.id, materials);
+        } catch (e) {
+          notify('err', '赛题上传失败：' + (e instanceof Error ? e.message : '未知错误'));
+        }
+      }
+      notify('ok', `工作台「${r.ws.name}」已创建${r.publicUrl ? '，公网地址已就绪' : ''}`);
+      onCreated(r.ws);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '创建失败');
+      setStep('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalShell title="新建工作台" onClose={onClose} canClose={!busy}>
+      <form className="hub-form" onSubmit={submit}>
+        <label className="hub-field">
+          <span>工作台名称</span>
+          <input
+            autoFocus
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="例如：美赛2026 / 校赛A题"
+          />
+        </label>
+        <div className="hub-path-hint">文件夹将创建在：<code>{previewDir}</code></div>
+
+        <label className="hub-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <input type="checkbox" checked={competition} onChange={(e) => setCompetition(e.target.checked)} />
+          <span>材料型工作台（落到「材料」目录，自动建 workspace\materials）</span>
+        </label>
+        {competition && (
+          <label className="hub-field">
+            <span>赛题文件（可选，创建后落到 workspace\materials）</span>
+            <input type="file" multiple onChange={(e) => setMaterials(Array.from(e.target.files || []))} />
+          </label>
+        )}
+
+        <div className="hub-field">
+          <span>启动模式</span>
+          <div className="hub-mode-row">
+            <button
+              type="button"
+              className={`hub-mode ${mode === 'public' ? 'on' : ''}`}
+              onClick={() => setMode('public')}
+            >
+              <b>公网（推荐）</b>
+              <small>自动建立 Cloudflare 隧道，队友用任意网络访问 https 地址</small>
+            </button>
+            <button
+              type="button"
+              className={`hub-mode ${mode === 'lan' ? 'on' : ''}`}
+              onClick={() => setMode('lan')}
+            >
+              <b>局域网</b>
+              <small>只在本机 / 同一 Wi-Fi 内访问，不建隧道</small>
+            </button>
+          </div>
+        </div>
+
+        <label className="hub-field">
+          <span>登录口令（队友进这个工作台时输入）</span>
+          <div className="hub-code-row">
+            <input value={code} maxLength={64} onChange={(e) => setCode(e.target.value)} />
+            <button type="button" className="hub-btn small" onClick={() => setCode(randomCode())}>随机</button>
+          </div>
+        </label>
+
+        {error && <div className="hub-error">{error}</div>}
+        {step && <div className="hub-progress"><span className="spinner" />{step}</div>}
+
+        <div className="hub-modal-actions">
+          <button type="button" className="hub-btn" onClick={onClose} disabled={busy}>取消</button>
+          <button type="submit" className="hub-btn primary" disabled={busy}>
+            {busy ? '创建中…' : '创建工作台'}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
+/* ============================== 改名 ============================== */
+function RenameModal({ ws, onClose, onDone, notify }: {
+  ws: Workspace;
+  onClose: () => void;
+  onDone: () => void;
+  notify: (kind: 'ok' | 'err', text: string) => void;
+}) {
+  const [name, setName] = React.useState(ws.name);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.rename(ws.id, name.trim());
+      notify('ok', `已改名为「${r.ws.name}」，文件夹已同步`);
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '改名失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalShell title="重命名工作台" onClose={onClose} canClose={!busy}>
+      <form className="hub-form" onSubmit={submit}>
+        <div className="hub-hint">文件夹会同步改名；若正在运行会先停止、改名后自动重启（公网地址会变化）。</div>
+        <label className="hub-field">
+          <span>新名称</span>
+          <input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {error && <div className="hub-error">{error}</div>}
+        <div className="hub-modal-actions">
+          <button type="button" className="hub-btn" onClick={onClose} disabled={busy}>取消</button>
+          <button type="submit" className="hub-btn primary" disabled={busy}>{busy ? '处理中…' : '确认改名'}</button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
+/* ============================== 归档 ============================== */
+function ArchiveModal({ ws, archiveDir, onClose, onDone, notify }: {
+  ws: Workspace;
+  archiveDir: string;
+  onClose: () => void;
+  onDone: () => void;
+  notify: (kind: 'ok' | 'err', text: string) => void;
+}) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const [step, setStep] = React.useState('');
+
+  async function doArchive() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStep('正在停止工作台…');
+    try {
+      const r = await api.archive(ws.id);
+      notify('ok', `已归档到 ${r.zipPath}`);
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '归档失败');
+      setStep('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalShell title={`归档「${ws.name}」`} onClose={onClose} canClose={!busy}>
+      <div className="hub-warn">
+        归档会<strong>停止服务</strong>并压缩整个工作台目录，校验通过后<strong>删除原文件夹</strong>，
+        只保留压缩包。操作不可撤销，请确认队友已保存工作。
+      </div>
+      <div className="hub-kv">
+        <div><span>目标压缩包</span><code>{archiveDir}\{ws.name}_归档_日期.zip</code></div>
+        <div><span>工作台目录</span><code>{ws.dir}</code></div>
+      </div>
+      {error && <div className="hub-error">{error}</div>}
+      {step && <div className="hub-progress"><span className="spinner" />{step}</div>}
+      <div className="hub-modal-actions">
+        <button type="button" className="hub-btn" onClick={onClose} disabled={busy}>取消</button>
+        <button type="button" className="hub-btn danger" onClick={doArchive} disabled={busy}>
+          {busy ? '归档中…' : '确认归档'}
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+/* ============================== 二次确认 ============================== */
+function ConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () => void }) {
+  return (
+    <ModalShell title={req.title} onClose={onClose}>
+      <div className="hub-warn">{req.body}</div>
+      <div className="hub-modal-actions">
+        <button type="button" className="hub-btn" onClick={onClose}>取消</button>
+        <button
+          type="button"
+          className={`hub-btn ${req.danger ? 'danger' : 'primary'}`}
+          onClick={() => { onClose(); req.onConfirm(); }}
+        >
+          {req.confirmText || '确认'}
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+/* ============================== 日志 ============================== */
+function LogsModal({ ws, onClose }: { ws: Workspace; onClose: () => void }) {
+  const [type, setType] = React.useState<'server' | 'tunnel'>('server');
+  const [text, setText] = React.useState('');
+  const [file, setFile] = React.useState('');
+  const [loading, setLoading] = React.useState(true);
+
+  const load = React.useCallback(async (t: 'server' | 'tunnel') => {
+    setLoading(true);
+    try {
+      const r = await api.logs(ws.id, t);
+      setText(r.text);
+      setFile(r.file);
+    } catch (e) {
+      setText(e instanceof Error ? e.message : '读取日志失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [ws.id]);
+
+  React.useEffect(() => { load(type); }, [type, load]);
+
+  return (
+    <ModalShell
+      title={`日志 · ${ws.name}`}
+      wide
+      onClose={onClose}
+      titleExtra={<button className="hub-btn small" onClick={onClose} style={{ marginLeft: 'auto' }}>关闭</button>}
+    >
+      <div className="hub-tabs">
+        <button className={type === 'server' ? 'on' : ''} onClick={() => setType('server')}>服务日志</button>
+        <button className={type === 'tunnel' ? 'on' : ''} onClick={() => setType('tunnel')}>隧道日志</button>
+        <button className="hub-btn small" onClick={() => load(type)} disabled={loading}>刷新</button>
+      </div>
+      <div className="hub-log-file">{file}</div>
+      <pre className="hub-log">{loading ? '加载中…' : text}</pre>
+    </ModalShell>
+  );
+}
+
+/* ============================== 访客管理 ============================== */
+function fmtGuestTime(ms: number): string {
+  if (!ms) return '—';
+  try { return new Date(ms).toLocaleString('zh-CN', { hour12: false }); } catch { return '—'; }
+}
+
+function GuestModal({ ws, onClose, notify }: {
+  ws: Workspace;
+  onClose: () => void;
+  notify: (kind: 'ok' | 'err', text: string) => void;
+}) {
+  const [data, setData] = React.useState<GuestAdmin | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [err, setErr] = React.useState('');
+  const [busy, setBusy] = React.useState('');
+  const [copied, setCopied] = React.useState(false);
+
+  const load = React.useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try {
+      const r = await api.guests(ws.id);
+      setData(r);
+      setErr('');
+    } catch (e) {
+      if (!quiet) setErr(e instanceof Error ? e.message : '读取访客列表失败');
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, [ws.id]);
+
+  React.useEffect(() => {
+    load();
+    const id = setInterval(() => { void load(true); }, 2500);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const act = async (requestId: string, action: 'approve' | 'reject' | 'revoke', name: string) => {
+    const label = action === 'approve' ? '通过' : action === 'reject' ? '拒绝' : '撤销';
+    if (action !== 'approve' && !window.confirm(`确认${label}「${name}」的访客资格？`)) return;
+    setBusy(requestId + action);
+    try {
+      await api.guestDecision(ws.id, requestId, action);
+      notify('ok', `已${label}「${name}」`);
+      await load(true);
+    } catch (e) {
+      notify('err', e instanceof Error ? e.message : `${label}失败`);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const copyLink = async () => {
+    if (!data?.guestLink) return;
+    if (await copyText(data.guestLink)) {
+      setCopied(true);
+      notify('ok', '访客链接已复制');
+      setTimeout(() => setCopied(false), 1500);
+    } else {
+      notify('err', '复制失败，请手动选择链接');
+    }
+  };
+
+  return (
+    <ModalShell
+      title={`访客 · ${ws.name}`}
+      wide
+      onClose={onClose}
+      titleExtra={<button className="hub-btn small" onClick={onClose} style={{ marginLeft: 'auto' }}>关闭</button>}
+    >
+      <div className="hub-guest">
+        {data?.running && data.guestLink ? (
+          <>
+            <div className="hub-guest-linkrow">
+              <code className="hub-guest-url">{data.guestLink}</code>
+              <button className="hub-btn small" onClick={copyLink}>{copied ? '已复制' : '复制访客链接'}</button>
+            </div>
+            <div className="hub-hint">
+              把这条链接单独发给老师：老师打开后填「称呼 + 来意」，你在这里通过后，对方只能只读查看，不会出现在成员在线里。
+            </div>
+          </>
+        ) : (
+          <div className="hub-hint">
+            {data?.running
+              ? '本机没有可用的公网/局域网地址，暂不能生成访客链接。'
+              : '工作台未运行：启动后生成访客链接；审批仍可先处理。'}
+          </div>
+        )}
+
+        {err && <div className="hub-card-error">{err}</div>}
+        {loading && !data && <div className="hub-hint">正在读取访客列表…</div>}
+
+        {data && (
+          <>
+            <div className="hub-guest-sec">待审批（{data.pending.length}）</div>
+            {data.pending.length === 0 && <div className="hub-hint">暂无待审批申请。</div>}
+            {data.pending.map((p) => (
+              <div key={p.id} className="hub-guest-row">
+                <div className="hub-guest-main">
+                  <b>{p.name}</b>
+                  {p.note && <span className="hub-guest-note">{p.note}</span>}
+                  <span className="hub-hint">{p.ip} · {fmtGuestTime(p.createdAt)}</span>
+                </div>
+                <div className="hub-guest-ops">
+                  <button
+                    className="hub-btn small primary"
+                    disabled={!!busy}
+                    onClick={() => { void act(p.id, 'approve', p.name); }}
+                  >{busy === p.id + 'approve' ? '处理中…' : '通过'}</button>
+                  <button
+                    className="hub-btn small"
+                    disabled={!!busy}
+                    onClick={() => { void act(p.id, 'reject', p.name); }}
+                  >{busy === p.id + 'reject' ? '处理中…' : '拒绝'}</button>
+                </div>
+              </div>
+            ))}
+
+            <div className="hub-guest-sec">已通过（{data.approved.length}）</div>
+            {data.approved.length === 0 && <div className="hub-hint">暂无已通过的访客。</div>}
+            {data.approved.map((g) => (
+              <div key={g.id} className="hub-guest-row">
+                <div className="hub-guest-main">
+                  <b>{g.name}</b>
+                  <span className={`hub-guest-state ${g.online ? 'on' : ''}`}>{g.online ? '● 正在查看' : '○ 离线'}</span>
+                  <span className="hub-hint">
+                    通过于 {fmtGuestTime(g.decidedAt)}{g.lastSeenAt ? ` · 最近活动 ${fmtGuestTime(g.lastSeenAt)}` : ''}
+                  </span>
+                </div>
+                <div className="hub-guest-ops">
+                  <button
+                    className="hub-btn small danger"
+                    disabled={!!busy}
+                    onClick={() => { void act(g.id, 'revoke', g.name); }}
+                  >{busy === g.id + 'revoke' ? '处理中…' : '撤销'}</button>
+                </div>
+              </div>
+            ))}
+
+            {data.decided.length > 0 && (
+              <>
+                <div className="hub-guest-sec">最近处理</div>
+                {data.decided.map((d) => (
+                  <div key={d.id + d.action} className="hub-guest-row dim">
+                    <div className="hub-guest-main">
+                      <b>{d.name || '（未命名）'}</b>
+                      <span className="hub-hint">
+                        {d.action === 'reject' ? '已拒绝' : d.action === 'revoke' ? '已撤销' : '已过期'} · {fmtGuestTime(d.at)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </ModalShell>
+  );
+}
+
+/* ============================== 卡片 ============================== */
+interface CardProps {
+  ws: Workspace;
+  /** 该卡片是否正在执行操作（父层只传布尔，避免任一张卡忙碌就重渲染全部） */
+  busy: boolean;
+  onAction: (id: string, label: string, fn: () => Promise<any>) => void;
+  onModal: (m: Modal) => void;
+  notify: (kind: 'ok' | 'err', text: string) => void;
+}
+
+const WorkspaceCard = React.memo(function WorkspaceCard({
+  ws, busy, onAction, onModal, notify,
+}: CardProps) {
+  const running = ws.status === 'running';
+  const myBusy = busy;
+
+  const copy = async (text: string, okText: string) => {
+    if (await copyText(text)) notify('ok', okText);
+    else notify('err', '复制失败，请手动选择地址');
+  };
+
+  const askStop = () => onModal({
+    type: 'confirm',
+    title: '停止工作台',
+    body: <>停止「{ws.name}」后，队友将无法继续访问；正在编辑的内容会先保存到磁盘。确定停止吗？</>,
+    confirmText: '确认停止',
+    danger: true,
+    onConfirm: () => { onAction(ws.id, '停止', () => api.stop(ws.id)); },
+  });
+
+  const nextMode: WsMode = ws.mode === 'public' ? 'lan' : 'public';
+  const askSwitchMode = () => onModal({
+    type: 'confirm',
+    title: nextMode === 'lan' ? '切换到局域网模式' : '切换到公网模式',
+    body: nextMode === 'lan'
+      ? <>切换后公网地址会失效，队友需要与本机处于同一局域网才能访问「{ws.name}」。确定切换吗？</>
+      : <>切换后会自动重建 Cloudflare 隧道，公网地址可能变化（首次约 10~30 秒）。确定切换吗？</>,
+    confirmText: '确认切换',
+    onConfirm: () => { onAction(ws.id, '切换模式', () => api.setMode(ws.id, nextMode)); },
+  });
+
+  return (
+    <div className={`hub-card ${ws.status}`}>
+      <div className="hub-card-head">
+        <div className="hub-card-name" title={ws.dir}>{ws.name}</div>
+        <span className={`hub-status ${ws.status}`}>
+          <span className="dot" />{statusText(ws.status)}
+        </span>
+      </div>
+      <div className="hub-card-meta">
+        <span className={`hub-mode-badge ${ws.mode}`}>{ws.mode === 'public' ? '🌐 公网' : '🏠 局域网'}</span>
+        {ws.kind === 'competition' && <span className="hub-mode-badge" title="材料型工作台">📁 材料</span>}
+        {ws.port && <span className="hub-pill">端口 {ws.port}</span>}
+        {ws.migrated && <span className="hub-pill">旧数据迁移</span>}
+      </div>
+
+      {ws.error && <div className="hub-card-error">{ws.error}</div>}
+      {ws.warning && !ws.error && <div className="hub-hint">{ws.warning}</div>}
+
+      <div className="hub-card-url">
+        {ws.publicUrl ? (
+          <button className="hub-url" title="点击复制公网地址" onClick={() => copy(ws.publicUrl, '公网地址已复制')}>
+            {ws.publicUrl}
+          </button>
+        ) : ws.mode === 'public' && running ? (
+          <span className="hub-url muted">公网地址获取中…</span>
+        ) : (
+          <span className="hub-url muted">{running ? ws.localUrl : '未运行'}</span>
+        )}
+      </div>
+
+      <div className="hub-card-actions">
+        {running ? (
+          <>
+            <a className="hub-btn small primary" href={ws.localUrl} target="_blank" rel="noreferrer">进入</a>
+            <button className="hub-btn small" disabled={myBusy} onClick={askStop}>
+              {myBusy ? '处理中…' : '停止'}
+            </button>
+          </>
+        ) : (
+          <button className="hub-btn small primary" disabled={myBusy || ws.status === 'starting' || ws.status === 'stopping'}
+            onClick={() => onAction(ws.id, '启动', () => api.start(ws.id))}>
+            {myBusy ? '处理中…' : '启动'}
+          </button>
+        )}
+        <button className="hub-btn small" disabled={myBusy} onClick={askSwitchMode}>
+          {myBusy ? '处理中…' : (ws.mode === 'public' ? '切到局域网' : '切到公网')}
+        </button>
+        <button className="hub-btn small" title="复制邀请（地址+口令）" onClick={() => copy(inviteText(ws), '邀请信息已复制')}>邀请</button>
+        <button
+          className="hub-btn small"
+          title="访客申请、访客链接与只读旁观管理"
+          onClick={() => onModal({ type: 'guests', ws })}
+        >
+          访客{ws.guestPending ? `（${ws.guestPending}）` : ''}{ws.guestOnline ? `·在线${ws.guestOnline}` : ''}
+        </button>
+        <button className="hub-btn small" disabled={myBusy} onClick={() => onModal({ type: 'rename', ws })}>改名</button>
+        <button className="hub-btn small" disabled={myBusy} onClick={() => onModal({ type: 'logs', ws })}>日志</button>
+        <button className="hub-btn small danger" disabled={myBusy} onClick={() => onModal({ type: 'archive', ws })}>归档</button>
+      </div>
+      <div className="hub-card-foot">目录：<code>{ws.dir}</code></div>
+    </div>
+  );
+});
+WorkspaceCard.displayName = 'WorkspaceCard';
+
+/* ============================== 主界面 ============================== */
+const POLL_MS = 5000;
+const MAX_BACKOFF_MS = 30_000;
+
+export default function App() {
+  const [authed, setAuthed] = React.useState<boolean | null>(null);
+  const [state, setState] = React.useState<HubState | null>(null);
+  const [modal, setModal] = React.useState<Modal>(null);
+  const [busy, setBusy] = React.useState('');
+  const [toast, setToast] = React.useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [showArchived, setShowArchived] = React.useState(false);
+  const [offline, setOffline] = React.useState(false);
+  const [loginNotice, setLoginNotice] = React.useState('');
+
+  const toastTimer = React.useRef<number | null>(null);
+  const stateJson = React.useRef('');
+  const inFlight = React.useRef(false);
+  const failCount = React.useRef(0);
+
+  const notify = React.useCallback((kind: 'ok' | 'err', text: string) => {
+    if (toastTimer.current) {
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
+    setToast({ kind, text });
+    toastTimer.current = window.setTimeout(() => {
+      toastTimer.current = null;
+      setToast(null);
+    }, 4000);
+  }, []);
+
+  // 卸载时清掉 toast 定时器，避免卸载后 setState
+  React.useEffect(() => () => {
+    if (toastTimer.current) {
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
+  }, []);
+
+  /** 只有数据真的变化才 setState；未变化的条目复用旧对象，让 WorkspaceCard 的 memo 真正生效 */
+  const applyState = React.useCallback((s: HubState) => {
+    const json = JSON.stringify(s);
+    if (json === stateJson.current) return;
+    stateJson.current = json;
+    setState((prev) => {
+      if (!prev) return s;
+      const merge = (next: Workspace[], old: Workspace[]): Workspace[] => next.map((n) => {
+        const o = old.find((x) => x.id === n.id);
+        return o && JSON.stringify(o) === JSON.stringify(n) ? o : n;
+      });
+      return {
+        ...s,
+        workspaces: merge(s.workspaces || [], prev.workspaces || []),
+        archived: merge(s.archived || [], prev.archived || []),
+      };
+    });
+  }, []);
+
+  const refresh = React.useCallback(async (): Promise<boolean> => {
+    if (inFlight.current) return true; // 已有请求在飞：本次跳过，不算失败
+    inFlight.current = true;
+    try {
+      const s = await api.state();
+      applyState(s);
+      setAuthed(true);
+      setOffline(false);
+      failCount.current = 0;
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setLoginNotice('管理会话已过期，请重新输入口令');
+        setAuthed(false);
+      } else {
+        setOffline(true);
+      }
+      return false;
+    } finally {
+      inFlight.current = false;
+    }
+  }, [applyState]);
+
+  // 首次挂载只探测一次（不再和轮询重复请求）
+  React.useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const s = await api.state();
+        if (!alive) return;
+        applyState(s);
+        setAuthed(true);
+      } catch (e) {
+        if (!alive) return;
+        setAuthed(false);
+        if (e instanceof ApiError && e.status === 401) setLoginNotice('');
+        else setLoginNotice('无法连接管理服务，请确认程序仍在运行后重试');
+      }
+    })();
+    return () => { alive = false; };
+  }, [applyState]);
+
+  // 5s 轮询：页面隐藏时暂停，失败指数退避（最长 30s），回到前台立即刷新一次
+  React.useEffect(() => {
+    if (authed !== true) return undefined;
+    let cancelled = false;
+    let timer: number | null = null;
+
+    const schedule = (delay: number) => {
+      if (cancelled) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(tick, delay);
+    };
+
+    const tick = async () => {
+      timer = null;
+      if (cancelled) return;
+      if (document.visibilityState === 'hidden') {
+        // 后台标签页不轮询；可见性恢复时由 visibilitychange 立即刷新
+        schedule(1000);
+        return;
+      }
+      const ok = await refresh();
+      if (cancelled) return;
+      if (ok) {
+        schedule(POLL_MS);
+      } else {
+        failCount.current = Math.min(failCount.current + 1, 8);
+        schedule(Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** (failCount.current - 1)));
+      }
+    };
+
+    const onVisible = () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      failCount.current = 0;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      refresh().finally(() => { if (!cancelled) schedule(POLL_MS); });
+    };
+
+    schedule(POLL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [authed, refresh]);
+
+  const closeModal = React.useCallback(() => setModal(null), []);
+
+  const onLogin = React.useCallback(async (code: string) => {
+    await api.login(code);
+    setLoginNotice('');
+    const ok = await refresh();
+    if (!ok) throw new Error('登录成功，但读取工作台状态失败，请稍后重试');
+  }, [refresh]);
+
+  const onLogout = React.useCallback(async () => {
+    try { await api.logout(); } catch { /* ignore */ }
+    setAuthed(false);
+    setState(null);
+    stateJson.current = '';
+    setLoginNotice('');
+  }, []);
+
+  const runAction = React.useCallback(async (id: string, label: string, fn: () => Promise<any>) => {
+    setBusy(id);
+    try {
+      const r = await fn();
+      notify('ok', `${label}成功`);
+      await refresh();
+      return r;
+    } catch (e) {
+      notify('err', e instanceof Error ? e.message : `${label}失败`);
+      return null;
+    } finally {
+      setBusy('');
+    }
+  }, [notify, refresh]);
+
+  /** 纳管根目录下已存在但未登记的工作台文件夹（数据目录丢失/换机拷贝后的恢复入口） */
+  const adoptExisting = React.useCallback(async () => {
+    setBusy('adopt');
+    try {
+      const r = await api.adopt();
+      if (r.count > 0) notify('ok', `已纳管 ${r.count} 个文件夹${r.adopted.length ? `：${r.adopted.map((w) => w.name).join('、')}` : ''}`);
+      else notify('ok', '没有发现未登记的工作台文件夹');
+      await refresh();
+    } catch (e) {
+      notify('err', e instanceof Error ? e.message : '纳管失败');
+    } finally {
+      setBusy('');
+    }
+  }, [notify, refresh]);
+
+  if (authed === null) {
+    return <div className="hub-loading"><span className="spinner" />正在连接工作台管家…</div>;
+  }
+  if (!authed) return <Login onLogin={onLogin} notice={loginNotice} />;
+
+  const workspaces: Workspace[] = state?.workspaces || [];
+  const archived: Workspace[] = state?.archived || [];
+  const disk = state?.disk || { free: 0, total: 0 };
+
+  return (
+    <div className={`hub-root${offline ? ' stale' : ''}`}>
+      <header className="hub-top">
+        <div className="hub-brand">
+          <span className="hub-brand-mark">MW</span>
+          <div>
+            <b>工作台</b>
+            <small>工作台管理 · v{state?.version || ''}</small>
+          </div>
+        </div>
+        <div className="hub-top-info">
+          <span className="hub-pill" title="工作台根目录">根目录 {state?.root}</span>
+          <span className="hub-pill" title="根目录剩余空间">剩余 {fmtBytes(disk.free)}</span>
+          <button className="hub-btn small" onClick={() => api.openFolder(undefined, 'root').catch(() => notify('err', '打开文件夹失败'))}>
+            打开根目录
+          </button>
+          <button className="hub-btn small" onClick={() => { refresh(); }}>刷新</button>
+          <button className="hub-btn small" onClick={onLogout}>退出</button>
+        </div>
+      </header>
+
+      {offline && (
+        <div className="hub-banner" role="alert">
+          <span>与管理服务断开，正在重试…（当前显示的是断开前的数据，可能已过期）</span>
+          <button className="hub-btn small" onClick={() => { refresh(); }}>重试</button>
+        </div>
+      )}
+
+      {state?.rootFallback && (
+        <div className="hub-banner warn" role="status">
+          <span>
+            默认根目录不可写，已临时把工作台放在 <code>{state.root}</code>；把程序挪到有写入权限的目录后重启即可恢复默认位置。
+          </span>
+        </div>
+      )}
+
+      <main className="hub-main">
+        <div className="hub-section-head">
+          <h2>工作台 <span className="hub-count">{workspaces.length}</span></h2>
+          <div className="hub-head-actions">
+            <button
+              className="hub-btn"
+              title="扫描根目录下已有但未登记的工作台文件夹（例如数据目录丢失后恢复）"
+              onClick={() => setModal({
+                type: 'confirm',
+                title: '纳管已有文件夹',
+                body: <>将扫描 <code>{state?.root}</code> 下所有含 <code>workspace.json</code> / <code>code.txt</code> 的文件夹并加入列表（不会移动或删除任何文件）。确定扫描吗？</>,
+                confirmText: '开始扫描',
+                onConfirm: () => { adoptExisting(); },
+              })}
+            >
+              纳管已有文件夹
+            </button>
+            <button className="hub-btn primary" onClick={() => setModal({ type: 'create' })}>＋ 新建工作台</button>
+          </div>
+        </div>
+
+        {workspaces.length === 0 ? (
+          <div className="hub-empty">
+            <div className="hub-empty-icon">🧮</div>
+            <div>还没有工作台</div>
+            <div className="hub-hint">新建后会在 <code>{state?.root}</code> 下生成同名文件夹，并启动独立服务。</div>
+            <button className="hub-btn primary" onClick={() => setModal({ type: 'create' })}>新建第一个工作台</button>
+          </div>
+        ) : (
+          <div className="hub-grid">
+            {workspaces.map((ws) => (
+              <WorkspaceCard
+                key={ws.id}
+                ws={ws}
+                busy={busy === ws.id}
+                onAction={runAction}
+                onModal={setModal}
+                notify={notify}
+              />
+            ))}
+          </div>
+        )}
+
+        <div className="hub-section-head archived-head">
+          <h2>
+            <button className="hub-linkbtn" onClick={() => setShowArchived((v) => !v)}>
+              {showArchived ? '▾' : '▸'} 已归档 <span className="hub-count">{archived.length}</span>
+            </button>
+          </h2>
+        </div>
+        {showArchived && (
+          archived.length === 0 ? (
+            <div className="hub-hint">暂无归档。归档的工作台会压缩到 {state?.archiveDir}。</div>
+          ) : (
+            <div className="hub-archive-list">
+              {archived.map((ws) => (
+                <div className="hub-archive-row" key={ws.id}>
+                  <div>
+                    <b>{ws.name}</b>
+                    <div className="hub-hint">{ws.archivedAt ? new Date(ws.archivedAt).toLocaleString() : ''}</div>
+                  </div>
+                  <div className="hub-archive-actions">
+                    <button className="hub-btn small" onClick={() => setModal({
+                      type: 'confirm',
+                      title: '移除归档记录',
+                      body: <>确定从列表移除「{ws.name}」的归档记录吗？只移除记录，已归档的压缩包不会被删除。</>,
+                      confirmText: '确认移除',
+                      danger: true,
+                      onConfirm: () => { runAction(ws.id, '移除记录', () => api.forget(ws.id)); },
+                    })}>移除记录</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        )}
+
+        <footer className="hub-foot">
+          管理页仅本机可访问 · 每个工作台是独立进程与独立数据目录 · 关闭程序会停止所有工作台
+        </footer>
+      </main>
+
+      {modal?.type === 'create' && (
+        <CreateModal
+          root={state?.root || 'D:\\Projects\\工作台\\工作区'}
+          competitionRoot={state?.competitionRoot}
+          onClose={closeModal}
+          notify={notify}
+          onCreated={(ws) => {
+            closeModal();
+            refresh();
+            if (ws.localUrl) window.open(ws.localUrl, '_blank');
+          }}
+        />
+      )}
+      {modal?.type === 'rename' && (
+        <RenameModal ws={modal.ws} onClose={closeModal} onDone={() => { closeModal(); refresh(); }} notify={notify} />
+      )}
+      {modal?.type === 'archive' && (
+        <ArchiveModal
+          ws={modal.ws}
+          archiveDir={state?.archiveDir || ''}
+          onClose={closeModal}
+          onDone={() => { closeModal(); refresh(); }}
+          notify={notify}
+        />
+      )}
+      {modal?.type === 'logs' && <LogsModal ws={modal.ws} onClose={closeModal} />}
+      {modal?.type === 'guests' && (
+        <GuestModal ws={modal.ws} onClose={closeModal} notify={notify} />
+      )}
+      {modal?.type === 'confirm' && <ConfirmModal req={modal} onClose={closeModal} />}
+
+      {toast && <div className={`hub-toast ${toast.kind}`} role="status" aria-live="polite">{toast.text}</div>}
+    </div>
+  );
+}

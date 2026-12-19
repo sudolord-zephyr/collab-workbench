@@ -1,0 +1,231 @@
+/**
+ * admin-api.js —— 工作台管理端 HTTP API（仅绑定 127.0.0.1）
+ *
+ * 安全：
+ *   - 管理口令：数据\control\admin-code.txt（首次随机生成）
+ *   - 会话：HMAC 签名 cookie（HttpOnly / SameSite=Strict），默认 12 小时
+ *   - 写操作校验 Origin 必须为管理页本机地址
+ *   - 登录失败限流：单 IP 5 分钟内最多 8 次
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const multer = require('multer');
+
+const COOKIE = 'mwadmin';
+const SESSION_HOURS = 12;
+
+function ensureAdminCode(dataDir) {
+  const dir = path.join(dataDir, 'control');
+  const file = path.join(dir, 'admin-code.txt');
+  fs.mkdirSync(dir, { recursive: true });
+  if (fs.existsSync(file)) {
+    const code = fs.readFileSync(file, 'utf8').trim();
+    if (code) return code;
+  }
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  fs.writeFileSync(file, code, 'utf8');
+  return code;
+}
+
+function loadSecret(dataDir) {
+  const file = path.join(dataDir, 'control', 'control-secret.json');
+  try {
+    if (fs.existsSync(file)) {
+      const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (j && /^[0-9a-f]{64}$/i.test(j.secret || '')) return j.secret;
+    }
+  } catch { /* ignore */ }
+  const secret = crypto.randomBytes(32).toString('hex');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ secret, createdAt: Date.now() }, null, 2), 'utf8');
+  return secret;
+}
+
+function parseCookies(header) {
+  const out = {};
+  String(header || '').split(';').forEach((part) => {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  });
+  return out;
+}
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  if (ba.length !== bb.length) return false;
+  try { return crypto.timingSafeEqual(ba, bb); } catch { return false; }
+}
+
+function createAdminApi({ hub, dataDir, controlPort, version }) {
+  const adminCode = ensureAdminCode(dataDir);
+  const secret = loadSecret(dataDir);
+  const adminCodeFile = path.join(dataDir, 'control', 'admin-code.txt');
+  const attempts = new Map();
+  // 赛题/材料上传：内存暂存，随后由 hub.saveMaterials 写入 workspace\materials
+  const memUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 64 * 1024 * 1024 } });
+  // controlPort 在监听前无法确定（8080 被占会顺延），因此允许传函数延迟取值
+  const portNow = () => {
+    const p = typeof controlPort === 'function' ? Number(controlPort()) : Number(controlPort);
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  };
+
+  const sign = (exp) => crypto.createHmac('sha256', secret).update(String(exp)).digest('base64url');
+  function issueToken() {
+    const exp = Date.now() + SESSION_HOURS * 3600 * 1000;
+    return `${exp}.${sign(exp)}`;
+  }
+  function verifyToken(token) {
+    if (!token || typeof token !== 'string') return false;
+    const [expStr, sig] = token.split('.');
+    const exp = Number(expStr);
+    if (!Number.isFinite(exp) || exp < Date.now() || !sig) return false;
+    return safeEqual(sig, sign(exp));
+  }
+
+  function requireAdmin(req, res, next) {
+    const cookies = parseCookies(req.headers.cookie);
+    if (!verifyToken(cookies[COOKIE])) {
+      return res.status(401).json({ ok: false, msg: '管理会话已失效，请重新登录', code: 'auth_required' });
+    }
+    // 写操作同源校验（端口可能因 8080 被占而顺延，按实际端口 + Host 双重匹配）
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const origin = req.headers.origin;
+      if (origin) {
+        const p = portNow();
+        const host = String(req.headers.host || '');
+        const allowed = new Set([
+          `http://127.0.0.1:${p}`,
+          `http://localhost:${p}`,
+        ]);
+        if (host) allowed.add(`http://${host}`);
+        if (!allowed.has(origin)) {
+          return res.status(403).json({ ok: false, msg: '来源不被允许', code: 'bad_origin' });
+        }
+      }
+    }
+    req.admin = true;
+    next();
+  }
+
+  const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+  const router = express.Router();
+
+  /* ---------------- 探活（不需要登录） ---------------- */
+  router.get('/ping', (req, res) => {
+    res.json({ ok: true, app: '工作台', version, needsLogin: true, controlPort: portNow() });
+  });
+
+  /* ---------------- 登录 ---------------- */
+  router.post('/login', (req, res) => {
+    const ip = String(req.socket && req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+    const now = Date.now();
+    const rec = attempts.get(ip);
+    if (rec && rec.resetAt > now && rec.count >= 8) {
+      const sec = Math.ceil((rec.resetAt - now) / 1000);
+      return res.status(429).json({ ok: false, msg: `尝试次数过多，请 ${sec} 秒后再试`, retryAfter: sec });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    if (!safeEqual(body.code || '', adminCode)) {
+      const cur = attempts.get(ip);
+      if (cur && cur.resetAt > now) cur.count += 1;
+      else attempts.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+      return res.status(401).json({ ok: false, msg: '管理口令错误' });
+    }
+    const token = issueToken();
+    res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_HOURS * 3600}`);
+    return res.json({ ok: true, adminCodeFile });
+  });
+
+  router.post('/logout', requireAdmin, (req, res) => {
+    res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+    res.json({ ok: true });
+  });
+
+  /* ---------------- 状态 ---------------- */
+  router.get('/state', requireAdmin, (req, res) => {
+    res.json({ ok: true, version, controlPort: portNow(), adminCodeFile, ...hub.state() });
+  });
+
+  /* ---------------- 访客（只读旁观）管理 ---------------- */
+  router.get('/workspaces/:id/guests', requireAdmin, (req, res) => {
+    res.json(hub.guestAdmin(req.params.id));
+  });
+
+  router.post('/workspaces/:id/guests/decision', requireAdmin, ah(async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    res.json(hub.decideGuest(req.params.id, body.requestId, body.action));
+  }));
+
+  /* ---------------- 工作台操作 ---------------- */
+  router.post('/workspaces', requireAdmin, ah(async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const created = await hub.create({ name: body.name, mode: body.mode, code: body.code, competition: !!body.competition });
+    res.json({ ok: true, ...created });
+  }));
+
+  // 上传赛题/材料到比赛型工作台的 workspace\materials（multipart 字段名：files）
+  router.post('/workspaces/:id/materials', requireAdmin, memUpload.array('files', 30), (req, res) => {
+    const r = hub.saveMaterials(req.params.id, req.files);
+    res.json({ ok: true, ...r });
+  });
+
+  router.post('/workspaces/adopt', requireAdmin, (req, res) => {
+    const r = hub.adoptExisting();
+    res.json({ ok: true, ...r });
+  });
+
+  router.post('/workspaces/:id/start', requireAdmin, ah(async (req, res) => {
+    const r = await hub.start(req.params.id);
+    res.json({ ok: true, ...r });
+  }));
+
+  router.post('/workspaces/:id/stop', requireAdmin, ah(async (req, res) => {
+    const r = await hub.stop(req.params.id);
+    res.json({ ok: true, ...r });
+  }));
+
+  router.post('/workspaces/:id/mode', requireAdmin, ah(async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const r = await hub.setMode(req.params.id, body.mode);
+    res.json({ ok: true, ...r });
+  }));
+
+  router.post('/workspaces/:id/rename', requireAdmin, ah(async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const r = await hub.rename(req.params.id, body.name);
+    res.json({ ok: true, ...r });
+  }));
+
+  router.post('/workspaces/:id/archive', requireAdmin, ah(async (req, res) => {
+    const r = await hub.archive(req.params.id);
+    res.json({ ok: true, ...r });
+  }));
+
+  router.post('/workspaces/:id/forget', requireAdmin, (req, res) => {
+    const r = hub.forget(req.params.id);
+    res.json({ ok: true, ...r });
+  });
+
+  router.get('/workspaces/:id/logs', requireAdmin, (req, res) => {
+    const type = String(req.query.type || 'server');
+    const tail = Number(req.query.tail) || 200;
+    const r = hub.logs(req.params.id, type === 'tunnel' ? 'tunnel' : 'server', tail);
+    res.json({ ok: true, ...r });
+  });
+
+  router.post('/open-folder', requireAdmin, (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const r = hub.openFolder(body.id, body.which === 'root' ? 'root' : 'workspace');
+    res.json({ ok: true, ...r });
+  });
+
+  return { router, adminCode, adminCodeFile };
+}
+
+module.exports = { createAdminApi, ensureAdminCode, COOKIE };

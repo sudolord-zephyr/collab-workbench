@@ -1,0 +1,677 @@
+/* MATHWORK 工作台全局样式（深色桌面风格） */
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  background: #101418;
+  color: #d6dee8;
+  font-size: 14px;
+}
+button { cursor: pointer; font-family: inherit; }
+input, select, textarea {
+  font-family: inherit; background: #1b222b; color: #d6dee8;
+  border: 1px solid #2c3a47; border-radius: 6px; padding: 7px 10px; outline: none;
+}
+input:focus, select:focus, textarea:focus { border-color: #4aa3ff; }
+.dim { color: #66778a; }
+.small { font-size: 12px; }
+.err { color: #ff6b6b; font-size: 12px; margin-top: 6px; }
+.spacer { flex: 1; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3d4b5a; margin-right: 6px; }
+.dot.ok { background: #2ecc71; box-shadow: 0 0 6px #2ecc71; }
+
+.mw-root {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: 240px 1fr;
+  height: 100%;
+}
+/* 登录/启动页不用两栏栅格 */
+.mw-root.plain { display: block; height: 100%; }
+.mw-topwrap { grid-row: 1; grid-column: 1 / -1; min-width: 0; }
+
+/* 顶栏 */
+.mw-top {
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 14px; height: 46px;
+  background: #141a21; border-bottom: 1px solid #232c36;
+  min-width: 0;
+}
+.mw-brand b { color: #4aa3ff; font-size: 16px; letter-spacing: 1px; margin-right: 8px; }
+.mw-nav { display: flex; gap: 4px; }
+.mw-nav button {
+  background: transparent; border: none; color: #8fa1b3; padding: 7px 12px; border-radius: 6px; font-size: 13px;
+}
+.mw-nav button:hover { color: #d6dee8; background: #1c242e; }
+.mw-nav button.on { color: #fff; background: #26303c; }
+.mw-top-right { display: flex; align-items: center; gap: 8px; }
+.badge { background: #1f6feb22; color: #6cb0ff; border: 1px solid #1f6feb55; padding: 3px 10px; border-radius: 20px; font-size: 12px; }
+
+/* 左栏文件树 */
+.mw-side { grid-row: 2; grid-column: 1; background: #12161c; border-right: 1px solid #232c36; overflow-y: auto; padding: 10px; }
+.ftree-title { font-weight: 600; color: #8fa1b3; margin-bottom: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+.ftree-dirname {
+  display: flex; align-items: center; gap: 5px; width: 100%; text-align: left;
+  background: transparent; border: none; color: #4aa3ff; font-size: 12px;
+  padding: 4px 6px; border-radius: 6px; min-width: 0;
+}
+.ftree-dirname:hover { background: #1c242e; color: #6cb0ff; }
+.ftree-caret { flex: 0 0 auto; width: 12px; color: #7f92a5; font-size: 10px; }
+.ftree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ftree-file {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: transparent; border: none; color: #b9c6d2; padding: 5px 8px; border-radius: 6px; font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none;
+}
+.ftree-file:hover { background: #1c242e; }
+.ftree-file.on { background: #1f3a57; color: #fff; }
+.ftree-group { margin-bottom: 10px; }
+.ftree-grouplabel {
+  display: flex; align-items: center; gap: 6px; justify-content: space-between;
+  color: #8fa1b3; font-size: 11.5px; font-weight: 600; letter-spacing: .5px;
+  margin: 10px 0 3px; padding: 0 4px;
+}
+.ftree-ro {
+  flex: 0 0 auto; font-size: 10px; font-weight: 500; color: #8fa1b3;
+  border: 1px solid #35455a; border-radius: 10px; padding: 0 6px; line-height: 1.5;
+}
+.ftree-ro.rw { color: #7ce0a8; border-color: #2f6b4c; background: #12281d; }
+.ftree-empty { padding: 2px 0 2px 8px; }
+.ftree-new-title { font-size: 11px; color: #8fa1b3; }
+.lang-tag { font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 5px; color: #0b0f14; }
+.lang-python { background: #ffd343; }
+.lang-matlab { background: #7aa0ff; }
+.lang-markdown { background: #7cd3a0; }
+.lang-latex { background: #d3947c; }
+.lang-plaintext { background: #95a5b6; }
+.ftree-new { margin-top: 14px; border-top: 1px solid #232c36; padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ftree-new-row { display: flex; gap: 6px; }
+.ftree-new-row input { flex: 1; min-width: 0; }
+
+/* 主区 */
+.mw-main { grid-row: 2; grid-column: 2; overflow: hidden; background: #101418; }
+.mw-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 10px; }
+
+/* 编辑器 */
+.ed-wrap { display: flex; flex-direction: column; height: 100%; }
+.ed-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: #141a21; border-bottom: 1px solid #232c36; }
+.ed-name { font-family: Consolas, monospace; font-size: 13px; color: #e8eef5; }
+.ed-host { flex: 1; min-height: 0; }
+.ed-host .monaco-editor { border-top: none; }
+
+/* 运行器 */
+.view-runner { display: flex; flex-direction: column; height: 100%; }
+.runner-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #141a21; border-bottom: 1px solid #232c36; }
+.runner-list { display: flex; gap: 6px; overflow-x: auto; flex: 1; }
+.run-item { display: flex; align-items: center; gap: 6px; background: #1b222b; border: 1px solid #2c3a47; color: #b9c6d2; padding: 4px 10px; border-radius: 6px; white-space: nowrap; font-size: 12px; }
+.run-item.on { border-color: #4aa3ff; color: #fff; }
+.run-rel { color: #4aa3ff; }
+.term {
+  flex: 1; overflow-y: auto; background: #0b0f14; color: #c8f7c5;
+  font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; line-height: 1.5;
+  padding: 12px; white-space: pre-wrap; word-break: break-all;
+}
+.term-err { color: #ff8a8a; }
+
+/* 聊天 */
+.view-chat { display: flex; flex-direction: column; height: 100%; }
+.chat-box { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.msg { background: #151b23; border: 1px solid #222c37; border-radius: 10px; padding: 8px 12px; max-width: 90%; }
+.msg-name { font-weight: 600; margin-right: 8px; }
+.msg-time { font-size: 11px; margin-right: 6px; }
+.msg-text { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+.chat-code { background: #0b0f14; padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+.chat-input-row { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid #232c36; }
+.chat-input-row input { flex: 1; }
+
+/* 看板 */
+.view-kanban { display: flex; flex-direction: column; height: 100%; padding: 12px; gap: 10px; overflow-y: auto; }
+.kanban-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.kanban-add input { flex: 1; min-width: 180px; }
+.kanban-add input.tag { flex: 0 1 140px; }
+.kanban-cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-items: start; }
+.kb-col { background: #141a21; border-radius: 10px; padding: 8px; min-height: 200px; }
+.kb-colhead { display: flex; justify-content: space-between; font-weight: 600; border-bottom: 2px solid; padding-bottom: 6px; margin-bottom: 8px; }
+.kb-card { background: #1d2530; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.kb-title { color: #e8eef5; margin-bottom: 6px; word-break: break-word; }
+.kb-meta { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.tag-chip { background: #2c3a47; color: #9fb3c8; font-size: 11px; padding: 1px 7px; border-radius: 10px; }
+.kb-ops { display: flex; gap: 4px; }
+
+/* 计时 */
+.view-timer { padding: 30px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.timer-big { font-size: 64px; font-weight: 200; font-variant-numeric: tabular-nums; color: #4aa3ff; }
+.timer-label { font-size: 16px; }
+.timer-ctrl { display: flex; gap: 8px; align-items: center; }
+.timer-ctrl input.num { width: 70px; text-align: center; }
+.warn { color: #ff9f43; margin-left: 8px; }
+
+/* 剪贴板 */
+.view-paste { padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.paste-input { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.paste-input textarea { flex-basis: 100%; resize: vertical; }
+.paste-list { display: flex; flex-direction: column; gap: 10px; }
+.paste-item { background: #151b23; border: 1px solid #222c37; border-radius: 10px; padding: 8px 12px; }
+.paste-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.paste-body { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: Consolas, monospace; font-size: 12px; color: #a9c7b8; }
+.tip { color: #2ecc71; }
+
+/* 按钮 */
+button.primary { background: #1f6feb; border: none; color: #fff; padding: 8px 16px; border-radius: 6px; font-weight: 600; }
+button.primary:disabled { opacity: .5; cursor: not-allowed; }
+.small-btn { background: #26303c; border: 1px solid #35455a; color: #cfdae4; padding: 5px 12px; border-radius: 6px; font-size: 12px; }
+.small-btn:hover { background: #31404f; }
+.small-btn.danger, .mini.danger { color: #ff8a8a; }
+.mini { background: #26303c; border: 1px solid #35455a; color: #cfdae4; padding: 2px 8px; border-radius: 5px; font-size: 11px; }
+
+/* 共享文件库 */
+.view-share { padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; height: 100%; min-height: 0; }
+.share-head { display: flex; align-items: center; gap: 10px; }
+.share-title { font-size: 16px; font-weight: 600; color: #e8eef5; }
+.share-actions { display: flex; gap: 8px; }
+.share-list { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.share-item {
+  display: flex; align-items: center; gap: 12px;
+  background: #151b23; border: 1px solid #222c37; border-radius: 10px; padding: 10px 14px;
+}
+.share-ico {
+  flex: 0 0 auto; min-width: 44px; text-align: center;
+  background: #1f3a57; color: #6cb0ff; border-radius: 6px;
+  font-size: 10px; font-weight: 700; letter-spacing: .5px; padding: 5px 7px;
+}
+.share-info { flex: 1; min-width: 0; }
+.share-name {
+  color: #e8eef5; font-size: 14px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 登录 */
+.login-wrap { display: flex; align-items: center; justify-content: center; height: 100%; }
+.login-card { width: 360px; background: #141a21; border: 1px solid #26303c; border-radius: 14px; padding: 30px; display: flex; flex-direction: column; gap: 8px; }
+.login-card h1 { color: #4aa3ff; margin: 0 0 2px; letter-spacing: 2px; }
+.login-card label { font-size: 12px; color: #8fa1b3; margin-top: 8px; }
+.login-card input { width: 100%; }
+.urlhint { font-family: Consolas, monospace; font-size: 12px; }
+
+/* 队员管理页 */
+.view-members { padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.team-ack { font-size: 13px; padding: 8px 12px; border-radius: 8px; }
+.team-ack.ok { background: #173a2b; color: #7ce0a8; border: 1px solid #2f6b4c; }
+.team-ack.err { background: #3a1c22; color: #ff9b9b; border: 1px solid #6b2f3a; }
+.team-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 8px; font-size: 13px; }
+.team-banner.warn { background: #3a2d14; color: #ffd08a; border: 1px solid #6b5522; }
+.team-add { display: flex; gap: 8px; }
+.team-add input { flex: 1; min-width: 0; }
+.team-list { display: flex; flex-direction: column; gap: 8px; }
+.team-row {
+  display: flex; align-items: center; gap: 10px;
+  background: #151b23; border: 1px solid #222c37; border-radius: 10px; padding: 10px 14px;
+}
+.team-row.on { border-color: #1f6feb55; }
+.team-avatar {
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%;
+  color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700;
+}
+.team-info { flex: 1; min-width: 0; }
+.team-name { display: flex; align-items: center; gap: 8px; color: #e8eef5; font-size: 14px; }
+.team-tag { font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 7px; }
+.team-tag.owner { background: #1f6feb33; color: #6cb0ff; border: 1px solid #1f6feb77; }
+.team-tag.member { background: #26303c; color: #9fb3c8; border: 1px solid #35455a; }
+.team-sub { margin-top: 3px; }
+
+/* 共享页：SMB 指引 / 面包屑 / 目录 */
+.smb-box { background: #121b27; border: 1px solid #1f6feb44; border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.smb-title { color: #6cb0ff; font-weight: 600; font-size: 13px; }
+.smb-desc { font-size: 12px; color: #9fb3c8; }
+.smb-row { display: flex; align-items: center; gap: 10px; }
+.smb-row code { background: #0b0f14; color: #9fe0a0; padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+.smb-tip { font-size: 12px; }
+.crumb-bar { display: flex; align-items: center; gap: 6px; font-size: 13px; padding: 2px 2px; }
+.crumb-link { background: transparent; border: none; color: #4aa3ff; padding: 2px 4px; border-radius: 4px; font-size: 13px; }
+.crumb-link:hover { background: #1c242e; }
+.crumb-cur { color: #e8eef5; font-weight: 600; }
+.crumb-sep { color: #3d4b5a; margin: 0 2px; }
+.share-item.folder { border-color: #2c3a47; }
+.share-ico.folder-ico { background: #2d3f2d; color: #8fd08f; }
+.share-folder-open { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; background: transparent; border: none; cursor: pointer; color: #e8eef5; text-align: left; padding: 0; }
+.share-folder-open:hover .share-name { color: #4aa3ff; }
+
+/* ================= v0.4.0 新增：会话 / 横幅 / 接入页 / 上传队列 ================= */
+
+/* 顶栏扩展 */
+.mw-burger { display: none; background: transparent; border: 1px solid #2c3a47; color: #b9c6d2; border-radius: 6px; padding: 4px 9px; font-size: 15px; line-height: 1.1; }
+.mw-burger:hover { background: #1c242e; color: #fff; }
+.mw-brand { white-space: nowrap; }
+.mw-nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.mw-nav::-webkit-scrollbar { display: none; }
+.mw-top-right { margin-left: auto; min-width: 0; }
+.mw-top-right .badge { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-chip { border-radius: 20px; font-size: 11px; padding: 2px 9px; border: 1px solid #35455a; color: #9fb3c8; background: #1b222b; white-space: nowrap; }
+.mode-chip.wan { color: #7ce0a8; border-color: #2f6b4c; background: #12281d; }
+.mode-chip.lan { color: #6cb0ff; border-color: #1f6feb55; background: #12202f; }
+.rtt { font-size: 11px; color: #7cd3a0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.logout-btn { white-space: nowrap; }
+.dot.pending { background: #f0a020; box-shadow: 0 0 6px #f0a020aa; animation: mw-pulse 1.2s ease-in-out infinite; }
+@keyframes mw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* 横幅（离线 / 重连 / 公网提示） */
+.mw-banner { display: flex; align-items: center; gap: 10px; padding: 7px 14px; font-size: 13px; border-bottom: 1px solid #232c36; }
+.mw-banner.inline { border: 1px solid; border-radius: 8px; }
+.mw-banner .banner-text { flex: 1; min-width: 0; }
+.mw-banner.info { background: #12202f; color: #8fc2ff; border-color: #1f6feb44; }
+.mw-banner.warn { background: #3a2d14; color: #ffd08a; border-color: #6b5522; }
+.mw-banner.err { background: #3a1c22; color: #ff9b9b; border-color: #6b2f3a; }
+
+/* 启动页 */
+.boot-splash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.boot-logo { color: #4aa3ff; font-size: 24px; letter-spacing: 3px; font-weight: 700; }
+
+/* 登录页补充 */
+.login-notice { margin: 0; font-size: 12px; color: #ffd08a; background: #3a2d14; border: 1px solid #6b5522; border-radius: 8px; padding: 7px 10px; }
+.login-hint { margin-top: 6px; line-height: 1.6; }
+.srv-card { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #26303c; border-radius: 10px; background: #111820; display: flex; flex-direction: column; gap: 6px; }
+.srv-card.warn { border-color: #6b5522; background: #241d10; }
+.srv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.srv-url { font-family: Consolas, monospace; font-size: 12px; color: #9fe0a0; background: #0b0f14; border-radius: 5px; padding: 2px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* 编辑器同步状态 */
+.sync-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: #8fa1b3; }
+.sync-tag.ok { color: #7ce0a8; }
+.sync-tag.busy { color: #f0c060; }
+.sync-tag.warn { color: #ff9f43; }
+.sync-tag.err { color: #ff6b6b; }
+
+/* 共享文件：上传队列 / 拖拽 */
+.view-share { position: relative; }
+.view-share.dragging { outline: 2px dashed #4aa3ff; outline-offset: -6px; }
+.drop-overlay { position: absolute; inset: 8px; border-radius: 12px; background: #1f6feb1f; border: 2px dashed #4aa3ff; color: #8fc2ff; display: flex; align-items: center; justify-content: center; font-size: 15px; pointer-events: none; z-index: 5; }
+.up-panel { background: #121a23; border: 1px solid #22303d; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.up-head { display: flex; align-items: center; gap: 8px; }
+.up-title { font-weight: 600; color: #cfdae4; font-size: 13px; }
+.up-item { display: flex; flex-direction: column; gap: 5px; }
+.up-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.up-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #e8eef5; }
+.up-pct { font-size: 12px; color: #8fc2ff; font-variant-numeric: tabular-nums; }
+.up-bar { height: 6px; border-radius: 4px; background: #1d2733; overflow: hidden; }
+.up-fill { height: 100%; border-radius: 4px; background: #4aa3ff; transition: width .25s ease; }
+.up-fill.done { background: #2ecc71; }
+.up-fill.error { background: #ff6b6b; }
+.up-fill.cancelled { background: #3d4b5a; }
+.up-item.done .up-name { color: #7ce0a8; }
+.up-item.error .up-name { color: #ff9b9b; }
+
+/* 接入页 */
+.view-net { padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; height: 100%; }
+.net-card { background: #121a23; border: 1px solid #22303d; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.net-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.net-card-title { font-weight: 600; color: #e8eef5; font-size: 14px; }
+.net-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.net-label { color: #8fa1b3; font-size: 12px; min-width: 70px; }
+.net-url { font-family: Consolas, monospace; font-size: 13px; color: #9fe0a0; background: #0b0f14; border-radius: 6px; padding: 4px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.net-chip { display: inline-flex; align-items: center; gap: 6px; }
+.net-chip code { font-family: Consolas, monospace; font-size: 12px; color: #9fe0a0; background: #0b0f14; border-radius: 6px; padding: 3px 8px; }
+.net-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+.net-grid > div { min-width: 0; }
+.net-grid .span-2 { grid-column: span 2; }
+.net-break { word-break: break-all; color: #cfdae4; font-size: 13px; }
+.net-rows { display: flex; flex-direction: column; gap: 7px; }
+.net-tips { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; color: #9fb3c8; font-size: 12.5px; line-height: 1.6; }
+.net-actions { display: flex; justify-content: flex-end; }
+.invite-box { margin: 0; background: #0b0f14; border: 1px solid #22303d; border-radius: 8px; padding: 10px 12px; color: #b9c6d2; font-family: Consolas, "Microsoft YaHei", monospace; font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+.quality { font-size: 12px; padding: 2px 10px; border-radius: 20px; border: 1px solid #35455a; color: #9fb3c8; }
+.quality.good { color: #7ce0a8; border-color: #2f6b4c; background: #12281d; }
+.quality.ok { color: #9fe0a0; border-color: #2f6b4c; }
+.quality.warn { color: #ffd08a; border-color: #6b5522; background: #241d10; }
+.quality.bad { color: #ff9b9b; border-color: #6b2f3a; background: #2b1518; }
+.quality.off { color: #8fa1b3; }
+
+/* ========== 响应式：桌面 ≥900 / 平板 640~900 / 手机 <640 ========== */
+@media (max-width: 900px) {
+  .mw-root { grid-template-columns: 200px 1fr; }
+  .mw-top { gap: 10px; }
+  .mw-nav button { padding: 6px 9px; font-size: 12px; }
+  .urlhint { display: none; }
+  .mw-top-right .badge { max-width: 180px; }
+  .kanban-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .timer-big { font-size: 48px; }
+  .net-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .view-net { padding: 12px; }
+  .login-card { width: 340px; }
+}
+
+@media (max-width: 640px) {
+  .mw-root { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .mw-topwrap { position: sticky; top: 0; z-index: 60; }
+  .mw-top { flex-wrap: wrap; height: auto; padding: 8px 10px; gap: 8px; }
+  .mw-burger { display: inline-block; }
+  .mw-brand b { font-size: 15px; }
+  .mw-brand .dim { display: none; }
+  .mw-nav { order: 3; width: 100%; gap: 2px; padding-bottom: 2px; }
+  .mw-nav button { padding: 6px 8px; font-size: 12px; white-space: nowrap; }
+  .mw-top-right { gap: 6px; }
+  .mw-top-right .badge { display: none; }
+  .rtt { display: none; }
+  .logout-btn { padding: 4px 8px; }
+
+  /* 左栏改为抽屉 */
+  .mw-side {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 50;
+    width: 84%; max-width: 320px;
+    transform: translateX(-104%); transition: transform .2s ease;
+    padding-top: 54px;
+  }
+  .mw-side.open { transform: none; border-right: 1px solid #2c3a47; }
+  .mw-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 45; }
+  .mw-main { grid-column: 1; }
+  .mw-banner { font-size: 12px; padding: 6px 10px; }
+
+  /* 触控尺寸与防 iOS 聚焦缩放 */
+  input, select, textarea { font-size: 16px; }
+  .small-btn, .mini, button.primary { min-height: 34px; }
+  .mw-nav button, .crumb-link { min-height: 30px; }
+
+  /* 登录页铺满 */
+  .login-wrap { align-items: flex-start; padding: 18px 0 30px; overflow-y: auto; }
+  .login-card { width: auto; margin: 0 12px; padding: 22px; }
+
+  /* 共享文件：按钮换行 */
+  .share-head { flex-wrap: wrap; }
+  .share-actions { width: 100%; }
+  .share-actions .primary { flex: 1; }
+  .share-item { flex-wrap: wrap; gap: 8px; padding: 10px; }
+  .share-item .small-btn { padding: 5px 10px; }
+  .share-info { flex-basis: calc(100% - 60px); }
+  .up-name { font-size: 12.5px; }
+
+  /* 接入页单列 */
+  .net-grid { grid-template-columns: 1fr; }
+  .net-grid .span-2 { grid-column: span 1; }
+  .net-label { min-width: 100%; }
+  .view-net { padding: 10px; }
+  .invite-box { font-size: 12px; }
+
+  /* 其他视图 */
+  .kanban-cols { grid-template-columns: 1fr; }
+  .view-kanban { padding: 8px; }
+  .timer-big { font-size: 38px; }
+  .view-timer { padding: 18px 10px; }
+  .timer-ctrl { flex-wrap: wrap; justify-content: center; }
+  .runner-head { flex-wrap: wrap; }
+  .chat-input-row { padding: 8px 10px; }
+  .view-chat .chat-box { padding: 10px; }
+  .msg { max-width: 100%; }
+  .team-add { flex-wrap: wrap; }
+}
+
+@media (max-width: 400px) {
+  .mw-nav button { padding: 5px 6px; font-size: 11.5px; }
+  .timer-big { font-size: 32px; }
+}
+
+/* ================= P0：运行策略 / 回收站 / 审计日志 ================= */
+
+/* 运行策略与超时 */
+.run-lock { font-size: 11px; color: #ffd08a; white-space: nowrap; }
+.run-policy { font-size: 11px; padding: 1px 8px; border-radius: 20px; border: 1px solid #35455a; color: #9fb3c8; background: #1b222b; white-space: nowrap; }
+.run-policy.owner { color: #ffd08a; border-color: #6b5522; background: #241d10; }
+.run-countdown { font-size: 12px; color: #8fc2ff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.run-countdown.urgent { color: #ff9b9b; }
+.run-tag { font-size: 10px; border-radius: 4px; padding: 0 5px; border: 1px solid #35455a; color: #9fb3c8; }
+.run-tag.warn { color: #ffd08a; border-color: #6b5522; background: #241d10; }
+.term-note { margin-top: 8px; padding: 6px 10px; border-radius: 6px; font-size: 12.5px; }
+.term-note.err { color: #ff9b9b; background: #2b1518; border: 1px solid #6b2f3a; }
+.term-note.warn { color: #ffd08a; background: #241d10; border: 1px solid #6b5522; }
+
+/* 共享文件：文件 / 回收站切换 */
+.share-tabs { display: flex; gap: 4px; background: #121a23; border: 1px solid #22303d; border-radius: 8px; padding: 3px; }
+.share-tab { background: transparent; border: none; color: #8fa1b3; padding: 5px 12px; border-radius: 6px; font-size: 12.5px; }
+.share-tab:hover { color: #cfdae4; }
+.share-tab.on { background: #1f6feb; color: #fff; }
+.trash-hint { line-height: 1.6; }
+.trash-ico { background: #3a2d14; color: #ffd08a; }
+.trash-item .share-name { color: #e8eef5; }
+.trash-meta { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 3px; }
+.trash-path { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* 队员管理提示 */
+.team-hint { line-height: 1.6; }
+
+/* 审计日志页 */
+.view-audit { padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; height: 100%; }
+.audit-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.audit-count { color: #8fa1b3; font-size: 12px; }
+.audit-head select { background: #1b222b; border: 1px solid #35455a; color: #cfdae4; border-radius: 6px; font-size: 12px; }
+.audit-wrap { border: 1px solid #22303d; border-radius: 10px; overflow: auto; background: #121a23; }
+.audit-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 620px; }
+.audit-table th {
+  text-align: left; padding: 8px 10px; color: #8fa1b3; font-weight: 600;
+  background: #0f151d; border-bottom: 1px solid #22303d; position: sticky; top: 0; z-index: 1;
+}
+.audit-table td { padding: 7px 10px; border-bottom: 1px solid #1b232d; color: #cfdae4; vertical-align: top; }
+.audit-table tr:hover td { background: #16202b; }
+.audit-time { white-space: nowrap; color: #9fb3c8; font-variant-numeric: tabular-nums; }
+.audit-nick { white-space: nowrap; color: #e8eef5; }
+.audit-detail { color: #9fb3c8; word-break: break-word; max-width: 460px; }
+.audit-act {
+  display: inline-block; white-space: nowrap; padding: 1px 7px; border-radius: 5px;
+  background: #1b222b; border: 1px solid #35455a; color: #9fb3c8;
+  font-family: Consolas, monospace; font-size: 11.5px;
+}
+.audit-act.login, .audit-act.ws, .audit-act.net { color: #6cb0ff; border-color: #1f6feb55; }
+.audit-act.run { color: #7ce0a8; border-color: #2f6b4c; }
+.audit-act.share, .audit-act.file { color: #ffd08a; border-color: #6b5522; }
+.audit-act.team { color: #c9a7ff; border-color: #5a3f7a; }
+.audit-empty { padding: 18px; color: #8fa1b3; }
+.audit-sec { border: 1px solid #6b5522; background: #241d10; border-radius: 10px; padding: 14px; }
+
+@media (max-width: 900px) {
+  .view-audit { padding: 12px; }
+  .audit-detail { max-width: 320px; }
+}
+
+@media (max-width: 640px) {
+  .view-audit { padding: 10px; }
+  .audit-table { min-width: 560px; font-size: 12px; }
+  .audit-detail { max-width: 260px; }
+  .audit-head select { flex: 1; }
+  .share-tabs { order: 3; width: 100%; }
+  .share-tab { flex: 1; }
+  .share-head .share-actions { width: 100%; }
+  .trash-item .trash-meta { font-size: 11.5px; }
+  .run-lock { white-space: normal; }
+  .ed-bar { flex-wrap: wrap; }
+}
+
+/* ========== 版本页：图形化 Git（specs/001-graphical-git） ========== */
+.nav-badge { display: inline-block; min-width: 16px; height: 16px; line-height: 16px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: #e5534b; color: #fff; font-size: 10.5px; font-weight: 700; text-align: center; vertical-align: 1px; }
+.view-git { display: flex; flex-direction: column; height: 100%; padding: 12px 14px; gap: 10px; overflow: hidden; }
+.git-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.git-title { font-size: 16px; font-weight: 600; color: #e8eef5; }
+.git-chip { font-size: 12px; color: #9fb3c8; border: 1px solid #2c3a47; border-radius: 20px; padding: 2px 9px; background: #161e27; white-space: nowrap; }
+.git-chip.dim { color: #66778a; }
+.git-chip.changes { color: #8fc2ff; border-color: #1f6feb55; background: #12202f; }
+.git-warn { flex: none; }
+.git-busy { font-size: 12px; color: #8fc2ff; background: #12202f; border: 1px solid #1f6feb44; border-radius: 8px; padding: 5px 10px; }
+.git-skeleton { flex: 1; display: grid; grid-template-columns: 270px minmax(0, 1fr) 340px; gap: 10px; min-height: 0; }
+.git-skeleton-col { border: 1px solid #22303d; border-radius: 10px; background: linear-gradient(100deg, #121a23 30%, #18222d 50%, #121a23 70%); background-size: 200% 100%; animation: git-skel 1.2s ease-in-out infinite; }
+@keyframes git-skel { 0% { background-position: 120% 0; } 100% { background-position: -20% 0; } }
+.git-card { max-width: 640px; margin: 6vh auto 0; border: 1px solid #2c3a47; background: #141a21; border-radius: 12px; padding: 20px 22px; }
+.git-card-title { font-size: 16px; font-weight: 600; color: #e8eef5; margin-bottom: 8px; }
+.git-card-body { color: #b9c6d2; line-height: 1.8; font-size: 13.5px; }
+.git-card-actions { margin-top: 16px; display: flex; gap: 8px; align-items: center; }
+.git-seg { display: flex; gap: 6px; }
+.git-seg button { flex: 1; background: #161e27; border: 1px solid #2c3a47; color: #8fa1b3; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.git-seg button.on { background: #1f3a57; color: #fff; border-color: #4aa3ff; }
+.git-cols { flex: 1; display: grid; grid-template-columns: 270px minmax(0, 1fr) 340px; gap: 10px; min-height: 0; }
+.git-col { display: flex; flex-direction: column; min-height: 0; background: #121a23; border: 1px solid #22303d; border-radius: 10px; overflow: hidden; }
+.git-col-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #0f151d; border-bottom: 1px solid #22303d; color: #8fa1b3; font-size: 12.5px; min-height: 36px; }
+.git-filter { padding: 2px 6px; font-size: 12px; border-radius: 5px; }
+.git-changes { flex: 1; overflow: auto; min-height: 0; }
+.git-empty { padding: 22px 16px; color: #8fa1b3; font-size: 13px; line-height: 1.7; text-align: center; }
+.git-change { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-bottom: 1px solid #1b232d; cursor: pointer; outline: none; }
+.git-change:hover { background: #16202b; }
+.git-change:focus-visible { box-shadow: inset 0 0 0 1px #4aa3ff66; }
+.git-change.on { background: #1f3a57; }
+.git-change input[type="checkbox"] { width: auto; margin: 0; flex: none; }
+.git-st { flex: none; width: 20px; text-align: center; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 1px 0; color: #0b0f14; background: #95a5b6; }
+.git-st.added { background: #7ce0a8; }
+.git-st.modified { background: #ffd08a; }
+.git-st.deleted { background: #ff9b9b; }
+.git-st.renamed { background: #c9a7ff; }
+.git-path { flex: 1; min-width: 0; font-family: Consolas, "Microsoft YaHei", monospace; font-size: 12.5px; color: #d6dee8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-oldpath { flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #66778a; }
+.git-bin { flex: none; font-size: 10px; color: #ffd08a; border: 1px solid #6b5522; border-radius: 4px; padding: 0 4px; }
+.git-commit-box { border-top: 1px solid #22303d; background: #0f151d; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
+.git-selectall { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #9fb3c8; }
+.git-selectall label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.git-selectall input { width: auto; margin: 0; }
+.git-msg { width: 100%; min-height: 62px; resize: vertical; font-size: 12.5px; }
+.git-commit-foot { display: flex; align-items: center; gap: 8px; }
+.git-count { font-size: 11.5px; color: #66778a; }
+.git-count.over { color: #ff9b9b; }
+.git-col-diff { min-width: 0; }
+.git-diff-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas, "Microsoft YaHei", monospace; color: #b9c6d2; }
+.diff-host { flex: 1; min-height: 0; overflow: auto; background: #0b0f14; outline: none; }
+.diff-host:focus-visible { box-shadow: inset 0 0 0 1px #4aa3ff66; }
+.diff-empty { padding: 26px 16px; color: #8fa1b3; font-size: 13px; line-height: 1.7; }
+.diff-empty.err { color: #ff9b9b; }
+.diff-summary { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #0f151d; border-bottom: 1px solid #22303d; font-size: 12px; }
+.diff-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b9c6d2; font-family: Consolas, monospace; }
+.diff-plus { color: #7ce0a8; }
+.diff-minus { color: #ff9b9b; }
+.diff-trunc { color: #ffd08a; }
+.diff-body { min-width: max-content; font-family: Consolas, "Courier New", monospace; font-size: 12.5px; line-height: 1.55; }
+.diff-row { display: flex; align-items: flex-start; }
+.diff-ln { flex: none; width: 44px; text-align: right; padding: 0 6px; color: #4b5b6c; user-select: none; border-right: 1px solid #16202b; }
+.diff-sign { flex: none; width: 16px; text-align: center; user-select: none; }
+.diff-txt { flex: 1; white-space: pre; padding: 0 12px 0 2px; color: #cfdae4; }
+.diff-row.add { background: #12281d; }
+.diff-row.add .diff-txt, .diff-row.add .diff-sign { color: #a8e6b8; }
+.diff-row.del { background: #2b1518; }
+.diff-row.del .diff-txt, .diff-row.del .diff-sign { color: #ffb3b3; }
+.diff-row.ctx .diff-sign { color: #4b5b6c; }
+.diff-row.hunk { background: #1b2733; }
+.diff-row.hunk .diff-txt { color: #8fc2ff; }
+.diff-row.meta .diff-txt { color: #66778a; font-style: italic; }
+.git-history { flex: 1; overflow: auto; min-height: 0; }
+.git-commit { border-bottom: 1px solid #1b232d; }
+.git-commit.on { background: #101b26; }
+.git-commit-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; border: none; color: #b9c6d2; padding: 8px 10px; font-size: 12px; cursor: pointer; }
+.git-commit-row:hover { background: #16202b; }
+.git-commit-row:focus-visible { box-shadow: inset 0 0 0 1px #4aa3ff66; }
+.git-sha { flex: none; font-family: Consolas, monospace; color: #6cb0ff; }
+.git-author { flex: none; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9fb3c8; }
+.git-time { flex: none; color: #66778a; font-size: 11px; }
+.git-cmsg { flex: 1; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d6dee8; }
+.git-kind { flex: none; font-size: 10px; color: #c9a7ff; border: 1px solid #5a3f7a; border-radius: 4px; padding: 0 4px; }
+.git-tag { flex: none; font-size: 10px; color: #ffd08a; border: 1px solid #6b5522; border-radius: 4px; padding: 0 4px; }
+.git-stat { flex: none; color: #7ce0a8; font-size: 11px; }
+.git-files { flex: none; color: #66778a; font-size: 11px; }
+.git-detail { border-top: 1px dashed #22303d; padding: 6px 10px 9px; background: #0f151d; }
+.git-file-row { display: flex; align-items: center; gap: 6px; }
+.git-file-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; background: transparent; border: none; color: #b9c6d2; padding: 4px 2px; font-size: 12px; text-align: left; cursor: pointer; }
+.git-file-main:hover { color: #fff; }
+.git-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Consolas, "Microsoft YaHei", monospace; }
+.git-detail-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #1b232d; }
+.git-loadmore { padding: 10px; text-align: center; }
+.git-diff-overlay { position: fixed; inset: 0; z-index: 80; background: #0b0f14; display: flex; flex-direction: column; }
+.git-diff-overlay-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); background: #141a21; border-bottom: 1px solid #232c36; }
+.git-toast { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 120; max-width: min(520px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 9px; font-size: 13px; line-height: 1.6; box-shadow: 0 8px 24px #0008; border: 1px solid; }
+.git-toast.ok { background: #12281d; color: #a8e6b8; border-color: #2f6b4c; }
+.git-toast.err { background: #3a1c22; color: #ff9b9b; border-color: #6b2f3a; }
+.git-toast.warn { background: #3a2d14; color: #ffd08a; border-color: #6b5522; }
+.git-modal-mask { position: fixed; inset: 0; z-index: 130; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.git-modal { width: min(480px, 100%); background: #141a21; border: 1px solid #2c3a47; border-radius: 12px; padding: 16px 18px; box-shadow: 0 14px 40px #000a; }
+.git-modal-title { font-size: 15px; font-weight: 600; color: #e8eef5; margin-bottom: 10px; }
+.git-modal-body { font-size: 13px; color: #b9c6d2; line-height: 1.8; }
+.git-modal-body code { background: #0b0f14; border: 1px solid #22303d; border-radius: 4px; padding: 1px 5px; font-family: Consolas, monospace; font-size: 12px; }
+.git-modal-body select { width: 100%; }
+.git-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+@media (max-width: 1200px) {
+  .git-cols, .git-skeleton { grid-template-columns: 240px minmax(0, 1fr) 300px; }
+}
+
+@media (max-width: 900px) {
+  .view-git { padding: 10px; }
+  .git-cols, .git-skeleton { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .git-skeleton { gap: 8px; }
+  .git-skeleton-col { min-height: 60px; }
+  .git-col { flex: 1; min-height: 0; }
+  .git-head { gap: 6px; }
+  .git-head .small-btn { min-height: 40px; }
+  .git-change { padding: 10px; min-height: 44px; }
+  .git-commit-row { min-height: 44px; padding: 10px; flex-wrap: wrap; }
+  .git-time { order: 5; }
+  .git-file-row .mini { min-height: 40px; padding: 6px 12px; }
+  .git-commit-box { padding-bottom: calc(9px + env(safe-area-inset-bottom)); }
+  .git-msg { min-height: 58px; }
+  .git-seg button { min-height: 40px; }
+  .git-toast { left: 12px; right: 12px; max-width: none; }
+}
+
+@media (max-width: 640px) {
+  .view-git { padding: 8px; gap: 8px; }
+  .git-title { font-size: 15px; }
+  .git-chip { font-size: 11px; padding: 1px 7px; }
+  .git-card { margin: 2vh auto 0; padding: 16px; }
+  .git-detail-actions { flex-wrap: wrap; }
+}
+
+/* ========== US3/US4：自动快照 / 策略 / 里程碑 / 导出 ========== */
+.git-tag.clickable { cursor: pointer; }
+.git-tag.clickable:hover { background: #241d10; }
+.git-tag.clickable:focus-visible { outline: 1px solid #a17b2a; outline-offset: 1px; }
+.git-tag.on { background: #3a2d14; color: #ffe0a8; border-color: #a17b2a; }
+.git-tag-x { margin-left: 3px; background: transparent; border: none; color: inherit; font-size: 12px; line-height: 1; padding: 0 1px; cursor: pointer; }
+.git-tag-x:hover { color: #ff9b9b; }
+.git-tag-filter { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-bottom: 1px solid #22303d; background: #0f151d; font-size: 12px; }
+.git-detail-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.git-snap { flex: none; border-top: 1px solid #22303d; background: #0f151d; }
+.git-snap-head { width: 100%; display: flex; align-items: center; gap: 7px; padding: 7px 10px; background: transparent; border: none; color: #9fb3c8; font-size: 12px; cursor: pointer; text-align: left; }
+.git-snap-head:hover { background: #16202b; }
+.git-snap-head:focus-visible { box-shadow: inset 0 0 0 1px #4aa3ff66; }
+.git-snap-list { max-height: 168px; overflow: auto; border-top: 1px dashed #1b232d; }
+.git-snap-row { display: flex; align-items: center; gap: 7px; padding: 6px 10px; font-size: 11.5px; border-bottom: 1px solid #1b232d; }
+.git-snap-ref { font-family: Consolas, monospace; color: #c9a7ff; }
+.git-snap-err { padding: 10px; color: #ffd08a; font-size: 12px; }
+.git-policy-form { display: flex; flex-direction: column; gap: 10px; }
+.git-policy-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.git-policy-row > span:first-child { width: 88px; flex: none; color: #9fb3c8; }
+.git-policy-row input[type="checkbox"] { width: auto; margin: 0; }
+.git-policy-input { width: 120px; }
+.git-policy-tip { line-height: 1.7; }
+.git-policy-read { line-height: 1.9; }
+.git-form-err { color: #ff9b9b; font-size: 12.5px; line-height: 1.6; }
+.git-tag-tip { margin-bottom: 8px; }
+.git-tag-input { width: 100%; }
+.git-tag-input.bad { border-color: #6b2f3a; }
+
+@media (max-width: 900px) {
+  .git-modal { max-height: calc(100vh - 24px); overflow-y: auto; }
+  .git-modal-actions { flex-wrap: wrap; }
+  .git-snap-head { min-height: 40px; }
+  .git-snap-row { min-height: 40px; padding: 6px 10px; }
+  .git-snap-row .mini { min-height: 40px; padding: 6px 12px; }
+  .git-tag.clickable { padding: 3px 6px; }
+  .git-policy-row > span:first-child { width: 82px; }
+}
+
+@media (max-width: 640px) {
+  .git-policy-input { width: 104px; }
+  .git-snap-row { flex-wrap: wrap; }
+}
+
+/* 访客只读提示 */
+.readonly-hint {
+  padding: 8px 12px;
+  background: #141c25;
+  border: 1px dashed #2c3b4c;
+  border-radius: 8px;
+  line-height: 1.6;
+}
+.guest-badge {
+  border-color: #4a5a6a;
+  color: #cfdae4;
+  background: #1b2530;
+}

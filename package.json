@@ -1,0 +1,43 @@
+{
+  "name": "collab-workbench",
+  "version": "2.1.0",
+  "private": true,
+  "description": "工作台 · 通用多人实时协作工作台（代码 + 富文本文档，公网/局域网）",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "build:web": "cd web && npm run build",
+    "install:all": "npm install && cd web && npm install",
+    "check": "node --check server/config.js && node --check server/auth.js && node --check server/net.js && node --check server/audit.js && node --check server/trash.js && node --check server/upload.js && node --check server/share.js && node --check server/ws.js && node --check server/collab.js && node --check server/store.js && node --check server/runner.js && node --check server/git.js && node --check server/gueststore.js && node --check server/guestpolicy.js && node --check server/guest.js && node --check server/textfiles.js && node --check server/docs.js && node --check server/index.js && node --check server/control/paths.js && node --check server/control/registry.js && node --check server/control/cloudflared.js && node --check server/control/child.js && node --check server/control/hub.js && node --check server/control/admin-api.js && node --check server/control/webgzip.js && node --check server/control/supervisor.js && node --check tools/pack/launcher.js",
+    "build:exe": "node tools/pack/build.mjs",
+    "start:hub": "node server/control/supervisor.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "html-to-docx": "^2.0.0",
+    "multer": "^2.3.0",
+    "sanitize-html": "^2.17.0",
+    "ws": "^8.17.0",
+    "yjs": "^13.6.18"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.25.0",
+    "resedit": "^3.1.1"
+  },
+  "bin": "tools/pack/launcher.js",
+  "pkg": {
+    "assets": [
+      "web/dist/**/*",
+      "node_modules/lib0/dist/**/*",
+      "node_modules/lib0/package.json",
+      "node_modules/yjs/dist/**/*",
+      "node_modules/yjs/package.json",
+      "node_modules/isomorphic.js/**/*",
+      "tools/bin/cloudflared.exe"
+    ],
+    "targets": [
+      "node24-win-x64"
+    ],
+    "outputPath": "dist"
+  }
+}

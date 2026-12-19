@@ -1,0 +1,54 @@
+/* guest.css —— 访客申请页（/guest） */
+.guest-wrap {
+  min-height: 100%;
+  padding: 24px 12px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  align-items: flex-start;
+}
+.guest-card {
+  width: min(440px, 100%);
+  margin: auto 0;
+}
+.guest-card h1 { font-size: 24px; }
+.guest-card textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 82px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.6;
+}
+.guest-box { display: flex; flex-direction: column; gap: 8px; }
+.guest-desc { color: #b7c4d2; font-size: 13px; line-height: 1.75; margin: 4px 0 6px; }
+.guest-desc strong { color: #ffd08a; }
+.guest-notice {
+  background: #1b2a3a;
+  border: 1px solid #2f4a66;
+  color: #cfe4ff;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 4px 0;
+}
+.guest-meta {
+  list-style: none;
+  padding: 10px 12px;
+  margin: 4px 0;
+  background: #10161d;
+  border: 1px solid #26303c;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.guest-meta li { display: flex; gap: 10px; }
+.guest-meta span { width: 64px; flex: none; }
+.guest-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.guest-foot { line-height: 1.7; margin-top: 6px; }
+@media (max-width: 520px) {
+  .guest-wrap { padding: 14px 10px; }
+  .guest-card { padding: 22px 18px; }
+}

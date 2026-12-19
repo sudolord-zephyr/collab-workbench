@@ -1,0 +1,90 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# MATHWORK 数模协作工作台 · frp 客户端配置模板（frpc）
+# 适用 frp v0.52 及以上（at least v0.52 的 TOML 格式；v0.50 以下请用对应 INI 格式）
+# 使用前必须改：serverAddr / auth.token / customDomains（或 remotePort）
+# 官方文档：https://gofrp.org/zh-cn/docs/
+# 配套服务端模板：frps.toml.example
+# 详细分步操作与排错：docs/公网协作方案.md 第 3.2 节
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ── 1. 服务器地址（必改）────────────────────────────────────────────────────
+# 填云服务器的公网 IP 或已解析到它的域名
+serverAddr = "你的服务器IP或域名"
+serverPort = 7000
+
+# ── 2. 鉴权（必改，必须与 frps.toml 完全一致）──────────────────────────────
+# 生成强随机串：PowerShell 里执行
+#   -join ((1..48) | ForEach-Object { [char[]]'abcdef0123456789' | Get-Random })
+auth.method = "token"
+auth.token = "请填写一个不小于32位的随机串_必须与服务器端一致"
+
+# ── 3. 传输层 ───────────────────────────────────────────────────────────────
+# 默认 tcp 最稳；校园网/公司网封锁时依次试 websocket / quic / kcp
+transport.protocol = "tcp"
+# 客户端到 frps 的 TLS 加密（frps 默认支持；服务器开了 transport.tls.force 时必须）
+transport.tls.enable = true
+# 若服务器证书域名与 serverAddr 不匹配，可显式指定 SNI：
+# transport.tls.serverName = "frp.example.com"
+
+# 心跳与超时（弱网可适当加大）
+transport.heartbeatInterval = 30
+transport.heartbeatTimeout = 90
+
+# ── 4. 日志 ─────────────────────────────────────────────────────────────────
+log.to = "console"
+log.level = "info"
+# 需要留档时改成文件：log.to = "frpc.log"，log.maxDays = 7
+
+# ── 5. 网页管理面板（可选，便于排错）────────────────────────────────────────
+webServer.addr = "127.0.0.1"
+webServer.port = 7400
+webServer.user = "admin"
+webServer.password = "改成只在本机使用的口令"
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 方案 A（推荐）：HTTP 域名穿透 —— 需要自己的域名解析到服务器，服务器 80/443 放行
+# 浏览器访问：https://mw.你的域名.com  （TLS 建议由服务器的 Nginx/Caddy 终止）
+# 注意：frp 会自动追加 X-Forwarded-For，工作台服务端必须开 MW_TRUST_PROXY=1
+# ═══════════════════════════════════════════════════════════════════════════
+[[proxies]]
+name = "mathwork-http"
+type = "http"
+localIP = "127.0.0.1"
+localPort = 8080
+customDomains = ["mw.你的域名.com"]
+# 与服务器之间加密/压缩（公网弱网建议打开）
+transport.useEncryption = true
+transport.useCompression = true
+
+# ── 可选：给协同编辑器单独一条 WS 友好配置（同一后端即可，一般无需额外配置）──
+# WebSocket 走同一条 HTTP 代理即可（/ws、/collab 自动升级），无需单独建 proxy。
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 方案 B（无域名时）：TCP 端口穿透 —— 直接暴露服务器某个端口
+# 浏览器访问：http://服务器IP:18080
+# 缺点：明文 HTTP（token 与口令明文上网），仅建议临时测试；正式用请走方案 A + HTTPS
+# 需要 frps.toml 里 allowPorts 允许 18080
+# ═══════════════════════════════════════════════════════════════════════════
+[[proxies]]
+name = "mathwork-tcp"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8080
+remotePort = 18080
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 使用顺序（两个窗口，先服务端后 frpc）
+#   窗口 1（项目根）：
+#     $env:MW_PUBLIC_URL = "https://mw.你的域名.com"
+#     $env:MW_TRUST_PROXY = "1"
+#     $env:PORT = "8080"
+#     $env:MATHWORK_CODE = "你的强口令"
+#     npm start
+#   窗口 2：
+#     .\tools\bin\frpc.exe -c .\tools\公网\frp\frpc.toml
+#   验证：
+#     https://mw.你的域名.com/healthz      → 文本 ok
+#     https://mw.你的域名.com/api/server/info → mode=wan、publicUrl=该地址
+#
+# 提醒：SMB（\\服务器IP\work）在公网不可用；队友请用网页「共享文件」。
+# ═══════════════════════════════════════════════════════════════════════════
