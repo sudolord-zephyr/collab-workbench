@@ -2,7 +2,7 @@
 
 > 面向 3~8 人小团队的通用多人实时协作工作台：**代码 + 富文本文档**实时协同、共享运行输出、聊天/看板/计时/剪贴板、共享文件库、图形化 Git，以及 **只读访客模式**。自托管、局域网/公网都可用，支持打包成 Windows 单文件 exe。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
 
 **English (short):** Collab Workbench is a self-hosted, real-time collaboration workspace for small teams. It combines code/text co-editing (Monaco + Yjs), rich-text documents (Tiptap + Yjs, `.docx` import/export), shared script execution, chat/kanban/timer/pasteboard, a resumable shared file library, a graphical Git panel, and a read-only guest mode for observers (e.g. teachers). It runs over LAN or a public Cloudflare tunnel and can be packaged as a single Windows executable.
 
@@ -201,6 +201,10 @@ node tests/e2e-guest.mjs       # 100 项：访客只读旁观
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 Lord
+本项目采用 **MIT + NO CLAUDE License (MITNC-1.0)**（SPDX：`LicenseRef-MITNC-1.0`）：在 MIT 式宽松条款基础上，明确排除 Anthropic, PBC 及其关联方、代表其行事的员工/代理，以及为其运行的爬虫、训练/评估管线与产品（含 Claude、Claude Code 等）获得任何权利，并保留文本与数据挖掘权利。
+
+完整条款见 [LICENSE](LICENSE)。该许可证属于 source-available（非 OSI 认证开源许可证）。
+
+© 2026 Lord
 
 欢迎提 Issue / PR；如果这个项目对你有帮助，给个 Star ⭐ 就是最好的支持。
