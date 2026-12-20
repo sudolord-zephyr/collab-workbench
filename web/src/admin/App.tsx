@@ -1,6 +1,7 @@
 import React from 'react';
 import { api, ApiError, fmtBytes, randomCode, statusText, GuestAdmin, HubState, Workspace, WsMode } from './api';
 import { copyText } from '../lib/util';
+import ServerConfig from './ServerConfig';
 
 type ConfirmReq = {
   type: 'confirm';
@@ -703,6 +704,7 @@ const MAX_BACKOFF_MS = 30_000;
 
 export default function App() {
   const [authed, setAuthed] = React.useState<boolean | null>(null);
+  const [page, setPage] = React.useState<'workspaces' | 'server'>('workspaces');
   const [state, setState] = React.useState<HubState | null>(null);
   const [modal, setModal] = React.useState<Modal>(null);
   const [busy, setBusy] = React.useState('');
@@ -912,6 +914,22 @@ export default function App() {
             <small>工作台管理 · v{state?.version || ''}</small>
           </div>
         </div>
+        <nav className="hub-nav" role="tablist" aria-label="管理页导航">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={page === 'workspaces'}
+            className={page === 'workspaces' ? 'on' : ''}
+            onClick={() => setPage('workspaces')}
+          >工作台</button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={page === 'server'}
+            className={page === 'server' ? 'on' : ''}
+            onClick={() => setPage('server')}
+          >配置服务器</button>
+        </nav>
         <div className="hub-top-info">
           <span className="hub-pill" title="工作台根目录">根目录 {state?.root}</span>
           <span className="hub-pill" title="根目录剩余空间">剩余 {fmtBytes(disk.free)}</span>
@@ -939,6 +957,10 @@ export default function App() {
       )}
 
       <main className="hub-main">
+        {page === 'server' ? (
+          <ServerConfig notify={notify} />
+        ) : (
+          <>
         <div className="hub-section-head">
           <h2>工作台 <span className="hub-count">{workspaces.length}</span></h2>
           <div className="hub-head-actions">
@@ -1018,6 +1040,8 @@ export default function App() {
         <footer className="hub-foot">
           管理页仅本机可访问 · 每个工作台是独立进程与独立数据目录 · 关闭程序会停止所有工作台
         </footer>
+          </>
+        )}
       </main>
 
       {modal?.type === 'create' && (

@@ -1,6 +1,6 @@
 # 工作台 · Collab Workbench
 
-> 面向 3~8 人小团队的通用多人实时协作工作台：**代码 + 富文本文档**实时协同、共享运行输出、聊天/看板/计时/剪贴板、共享文件库、图形化 Git，以及 **只读访客模式**。自托管、局域网/公网都可用，支持打包成 Windows 单文件 exe。
+> 面向 3~8 人小团队的通用多人实时协作工作台：**代码 + 富文本文档**实时协同、共享运行输出、聊天/看板/计时/剪贴板、共享文件库、图形化 Git，以及 **只读访客模式**；管理页可配置服务器默认参数，只读目录文本也能在编辑器里只读查看。自托管、局域网/公网都可用，支持打包成 Windows 单文件 exe。
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
 
@@ -13,6 +13,8 @@
 - **实时代码 / 文本协同**：`code/` 下多级目录，Markdown、纯文本、Python、MATLAB、LaTeX、JSON、CSV、YAML、HTML、JS/TS、Java、C/C++、Go、Rust、SQL 等常见文本；Monaco 高亮、Python/MATLAB 一键运行、Markdown 预览。
 - **富文本文档**：Tiptap + Yjs，像 Word 一样编辑标题/加粗/斜体/下划线/高亮/列表/任务清单/表格/图片/链接/对齐/代码块；支持 **导入 .docx**（浏览器端 mammoth）与 **导出 .docx**（服务端 html-to-docx）；正文以 Yjs 状态为权威，自动保存 HTML 快照。
 - **访客模式（只读旁观）**：独立访客链接 `/guest` → 访客填称呼/来意申请 → 管理员在 exe 管理页「访客」弹窗通过 → 只读查看（编辑器/文档/运行/聊天/看板/计时/剪贴板/共享文件）；不进成员在线列表；手动撤销才失效。
+- **只读目录文本**：`materials/`（材料）与 `paper/`（旧论文）中的文本文件，在左侧文件树点击后进入编辑器**只读打开**（不参与协同写、不可编辑、无运行按钮）；PDF/图片等二进制仍下载。
+- **配置服务器（管理页）**：服务器信息（版本/端口/目录/局域网地址/cloudflared/工作台数量）、全局默认参数（运行权限、运行超时/并发/输出上限、Token 有效期、上传上限/分片、回收站与审计保留、Git 开关）、修改管理口令；默认参数保存到 `数据/control/settings.json`，对新建/重启的工作台生效。
 - **共享运行**：服务端真实执行 `code/*.py` / `*.m`，输出实时广播；支持运行策略（仅队长/全员）、超时与输出上限、并发控制。
 - **团队协作**：IM 聊天（代码块）、任务看板、同步倒计时、共享剪贴板、成员管理（队长/队员）。
 - **共享文件库**：网页分区上传/断点续传/下载/重命名/回收站，以及局域网 SMB 访问说明。
@@ -29,7 +31,7 @@
 | 前端 | React 18 + Vite 5 + TypeScript + Monaco Editor + Tiptap + mammoth |
 | 文档导出 | `html-to-docx` + `sanitize-html` |
 | 打包 | `@yao-pkg/pkg`（Node 24 运行时，Windows x64 单文件） |
-| 测试 | 6 套端到端脚本（Node ESM + `ws` + Yjs，405 项断言） |
+| 测试 | 7 套端到端脚本（Node ESM + `ws` + Yjs，433 项断言） |
 
 ## 快速开始（源码运行）
 
@@ -85,7 +87,7 @@ npm start
 
 ## Windows 单文件 exe
 
-仓库的 GitHub Releases 提供 v2.1.0 的 Windows 单文件版 `collab-workbench-v2.1.0-win-x64.exe`（即 `工作台.exe`，内置 Node 24 运行时、服务端、前端与 cloudflared，约 164 MB；下载后可自行改名）：
+仓库的 GitHub Releases 提供 v2.1.1 的 Windows 单文件版 `collab-workbench-v2.1.1-win-x64.exe`（即 `工作台.exe`，内置 Node 24 运行时、服务端、前端与 cloudflared，约 164 MB；下载后可自行改名）：
 
 - 下载地址：[Releases](https://github.com/sudolord-zephyr/collab-workbench/releases)
 - 中文使用说明附件：`USAGE.zh-CN.md`（仓库内也有 [使用说明.md](使用说明.md)）
@@ -149,6 +151,8 @@ exe 模式启动的是「管家」，管理页可创建多个工作台。单个�
 
 完整清单见 `server/config.js` 与接口契约。
 
+> exe / 管家模式下，以上运行默认参数也可以在管理页「**配置服务器**」中直接设置（写入 `数据/control/settings.json`，对新建/重启的工作台生效）；管理口令亦可在该页修改。工作台页面右上角不再有「工作台列表」按钮，回管理页请直接打开管理页地址。
+
 ## 测试
 
 ```powershell
@@ -157,8 +161,9 @@ node tests/e2e.mjs             # 209 项：基础接口/鉴权/WS/协同/上传/
 node tests/e2e-control.mjs     # 25 项：多工作台管家
 node tests/e2e-migrate.mjs     # 11 项：旧数据迁移
 node tests/e2e-hardening.mjs   # 24 项：可靠性/降级
-node tests/e2e-workbench.mjs   # 36 项：多级目录/文档/docx
+node tests/e2e-workbench.mjs   # 39 项：多级目录/文档/docx/只读目录文本
 node tests/e2e-guest.mjs       # 100 项：访客只读旁观
+node tests/e2e-settings.mjs    # 25 项：配置服务器/全局默认参数/管理口令
 ```
 
 测试会自动启动临时实例并使用 `%TEMP%` 下的独立数据目录，不会写入真实 `workspace/`；结束后清理。需要本机有 Python（运行用例）与 Git（版本页用例）。
@@ -180,7 +185,7 @@ node tests/e2e-guest.mjs       # 100 项：访客只读旁观
 │  ├─ share.js upload.js trash.js  共享文件/分片上传/回收站
 │  ├─ runner.js            脚本执行
 │  ├─ git.js               图形化 Git
-│  └─ control/             管家（多工作台、隧道、管理页 API）
+│  └─ control/             管家（多工作台、隧道、管理页 API、settings.js 全局默认参数）
 ├─ web/                    前端（Vite + React + TypeScript）
 │  ├─ src/                 主界面（Editor/RichDoc/Docs/...）+ 管理页 admin/
 │  └─ dist/                构建产物（不提交）

@@ -9,7 +9,7 @@ import React, { useMemo, useState } from 'react';
 import { langOf, extLabel } from '../lib/util';
 import { api, withLegacyAuth, withAuthQuery } from '../lib/session';
 
-export interface FileMeta { type?: 'file'; name: string; rel: string; size: number }
+export interface FileMeta { type?: 'file'; name: string; rel: string; size: number; text?: boolean }
 export interface DirNode {
   type: 'dir';
   name: string;
@@ -64,6 +64,20 @@ function FileRow({
 }) {
   const pad = { paddingLeft: 8 + depth * 14 };
   if (readonly) {
+    if (file.text) {
+      return (
+        <button
+          type="button"
+          className={`ftree-file ro-file ${current === file.rel ? 'on' : ''}`}
+          style={pad}
+          onClick={() => onSelect(file.rel)}
+          title={`只读查看：${file.rel}`}
+        >
+          <span className={`lang-tag lang-${langOf(file.rel)}`}>{extLabel(file.rel)}</span>
+          <span className="ftree-name">{file.name}</span>
+        </button>
+      );
+    }
     return (
       <a
         className="ftree-file"

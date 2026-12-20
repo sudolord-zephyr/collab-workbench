@@ -5,6 +5,7 @@ import { ensureMonacoEnv } from '../lib/monacoSetup';
 import { CollabConn, type CollabStatus } from '../lib/yroom';
 import { biz } from '../lib/ws';
 import { langOf } from '../lib/util';
+import { apiOr } from '../lib/session';
 import type { UserLite } from '../App';
 
 // Monaco worker / 语言包在编辑器 chunk 载入时初始化（不再进首屏）
@@ -15,6 +16,8 @@ interface Props {
   user: UserLite;
   onGoRun: () => void;
   readOnly?: boolean;
+  /** 只读文本文件（materials/paper）：直接按只读文件加载，不接协同房间 */
+  plainReadOnly?: boolean;
 }
 
 function syncView(st: CollabStatus): { cls: string; text: string; title: string } {
@@ -35,13 +38,14 @@ function syncView(st: CollabStatus): { cls: string; text: string; title: string 
 }
 
 /** 协同代码/论文编辑器（Monaco + Yjs 房间） */
-export default function Editor({ rel, user, onGoRun, readOnly }: Props) {
+export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const connRef = useRef<CollabConn | null>(null);
   const bindingRef = useRef<any>(null);
   const modelRef = useRef<monaco.editor.ITextModel | null>(null);
   const [sync, setSync] = useState<CollabStatus>('connecting');
+  const [loadErr, setLoadErr] = useState('');
   const [, force] = React.useReducer((x) => x + 1, 0);
 
   // 只关心连接状态与运行策略：run:out 输出风暴不再驱动编辑器重渲染
@@ -52,6 +56,7 @@ export default function Editor({ rel, user, onGoRun, readOnly }: Props) {
     if (!host) return;
     let alive = true;
     setSync('connecting');
+    setLoadErr('');
 
     const editor = monaco.editor.create(host, {
       language: langOf(rel),
@@ -64,7 +69,7 @@ export default function Editor({ rel, user, onGoRun, readOnly }: Props) {
       tabSize: 4,
       renderWhitespace: 'selection',
       bracketPairColorization: { enabled: true },
-      readOnly: !!readOnly,
+      readOnly: !!readOnly || !!plainReadOnly,
     });
     editorRef.current = editor;
 
@@ -73,30 +78,46 @@ export default function Editor({ rel, user, onGoRun, readOnly }: Props) {
     editor.setModel(model);
     modelRef.current = model;
 
-    const conn = new CollabConn(rel, user);
-    connRef.current = conn;
-    // 同步状态：不阻塞编辑，断线时继续本地可编辑，重连后自动合并
-    conn.onStatus = (st) => { if (alive) setSync(st); };
-    conn.onSynced = () => { if (alive) setSync('open'); };
-    try {
-      bindingRef.current = new MonacoBinding(conn.ydoc.getText('code'), model, new Set([editor]), conn.awareness);
-    } catch (e) {
-      console.error('[editor] binding create fail', e);
+    let conn: CollabConn | null = null;
+    if (plainReadOnly) {
+      // 只读目录（materials/paper）文本：直接读取内容，不参与协同写
+      setSync('open');
+      void (async () => {
+        const r = await apiOr<{ ok: boolean; content?: string; msg?: string }>(
+          '/api/file?rel=' + encodeURIComponent(rel), { timeoutMs: 15000 },
+        );
+        if (!alive) return;
+        if (r.ok && r.data && r.data.ok) model.setValue(String(r.data.content == null ? '' : r.data.content));
+        else setLoadErr(r.ok ? '读取失败' : (r.msg || '读取失败'));
+      })();
+    } else {
+      conn = new CollabConn(rel, user);
+      connRef.current = conn;
+      // 同步状态：不阻塞编辑，断线时继续本地可编辑，重连后自动合并
+      conn.onStatus = (st) => { if (alive) setSync(st); };
+      conn.onSynced = () => { if (alive) setSync('open'); };
+      try {
+        bindingRef.current = new MonacoBinding(conn.ydoc.getText('code'), model, new Set([editor]), conn.awareness);
+      } catch (e) {
+        console.error('[editor] binding create fail', e);
+      }
+      conn.connect();
     }
-    conn.connect();
 
     return () => {
       alive = false;
-      conn.onStatus = undefined;
-      conn.onSynced = undefined;
-      try { bindingRef.current?.destroy(); } catch { /* noop */ }
-      conn.destroy();
+      if (conn) {
+        conn.onStatus = undefined;
+        conn.onSynced = undefined;
+        try { bindingRef.current?.destroy(); } catch { /* noop */ }
+        conn.destroy();
+      }
       model.dispose();
       editor.dispose();
       editorRef.current = null;
       modelRef.current = null;
     };
-  }, [rel, user, readOnly]);
+  }, [rel, user, readOnly, plainReadOnly]);
 
   const canRun = /^code\/.+\.(py|m)$/.test(rel);
   const sv = syncView(sync);
@@ -119,12 +140,22 @@ export default function Editor({ rel, user, onGoRun, readOnly }: Props) {
       <div className="ed-bar">
         <span className="ed-name">{rel}</span>
         <span className="dim small">{langOf(rel)}</span>
-        <span className={`sync-tag ${sv.cls}`} title={sv.title}>
-          <span className={`dot ${sync === 'open' ? 'ok' : sync === 'offline' ? 'pending' : ''}`} />
-          {sv.text}
-        </span>
+        {plainReadOnly ? (
+          <span className="sync-tag" title="只读文件（来自只读目录），不会保存修改">
+            <span className="dot" />只读
+          </span>
+        ) : (
+          <span className={`sync-tag ${sv.cls}`} title={sv.title}>
+            <span className={`dot ${sync === 'open' ? 'ok' : sync === 'offline' ? 'pending' : ''}`} />
+            {sv.text}
+          </span>
+        )}
         <div className="spacer" />
-        {readOnly && <span className="run-lock" title="访客只读">👁 访客只读</span>}
+        {readOnly && (
+          <span className="run-lock" title={plainReadOnly ? '只读目录文件' : '访客只读'}>
+            {plainReadOnly ? '🔒 只读文件' : '👁 访客只读'}
+          </span>
+        )}
         {!readOnly && canRun && policyBlocked && (
           <span className="run-lock" title={blockedTip}>🔒 {blockedTip}</span>
         )}
@@ -141,6 +172,11 @@ export default function Editor({ rel, user, onGoRun, readOnly }: Props) {
           title={biz.state.connected ? `消息通道已连接${biz.state.rtt ? `（${biz.state.rtt}ms）` : ''}` : '消息通道连接中'}
         />
       </div>
+      {loadErr && (
+        <div className="mw-banner err inline" role="alert">
+          <span className="banner-text">读取文件失败：{loadErr}</span>
+        </div>
+      )}
       <div ref={hostRef} className="ed-host" />
     </div>
   );

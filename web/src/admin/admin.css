@@ -235,3 +235,33 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .hub-guest-ops { display: flex; gap: 6px; flex: none; }
 .hub-guest-state { font-size: 12px; color: var(--dim); }
 .hub-guest-state.on { color: var(--green); }
+
+/* ---------- 配置服务器 ---------- */
+.hub-nav { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
+.hub-nav button {
+  background: transparent; border: 1px solid transparent; color: var(--dim);
+  padding: 7px 14px; border-radius: 9px; font-size: 13px; cursor: pointer; font-family: inherit;
+}
+.hub-nav button:hover { color: var(--text); background: #16212d; }
+.hub-nav button.on { color: #fff; background: #1d2a3a; border-color: var(--border); font-weight: 600; }
+.hub-config { display: flex; flex-direction: column; gap: 16px; }
+.hub-config-section {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  padding: 16px; display: flex; flex-direction: column; gap: 12px;
+}
+.hub-config-section h3 { margin: 0; font-size: 15px; }
+.hub-info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; font-size: 13px; }
+.hub-info-grid > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hub-info-grid span { color: var(--dim); font-size: 12px; }
+.hub-info-grid code { word-break: break-all; color: #cfe4ff; }
+.hub-info-grid .wide { grid-column: 1 / -1; }
+.hub-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.hub-field select {
+  background: #0d141c; color: var(--text); border: 1px solid var(--border);
+  border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none; font-family: inherit;
+}
+.hub-field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(78, 156, 245, .15); }
+@media (max-width: 720px) {
+  .hub-nav { order: 3; width: 100%; margin-left: 0; }
+  .hub-info-grid, .hub-config-grid { grid-template-columns: 1fr; }
+}

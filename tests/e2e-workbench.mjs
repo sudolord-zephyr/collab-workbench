@@ -177,6 +177,16 @@ async function main() {
   const mat = await req('/api/material?rel=' + encodeURIComponent('materials/题.pdf'), { token });
   ok('materials 下载', mat.status === 200 && mat.buf.length > 0);
   ok('materials 穿越 400', (await req('/api/material?rel=' + encodeURIComponent('materials/../code/big.txt'), { token })).status === 400);
+  fs.writeFileSync(path.join(WSROOT, 'materials', '题解.md'), '# 题解\n\n只读文本\n', 'utf8');
+  const matText = await req('/api/file?rel=' + encodeURIComponent('materials/题解.md'), { token });
+  ok('materials 文本可读且标记只读', matText.status === 200 && String(matText.json?.content || '').includes('只读文本') && matText.json?.readOnly === true, matText.text.slice(100, 220));
+  ok('materials 二进制不走文本接口', (await req('/api/file?rel=' + encodeURIComponent('materials/题.pdf'), { token })).status === 400);
+  const treeMat = await req('/api/tree', { token });
+  const matGroup = treeMat.json?.tree?.find((g) => g.dir === 'materials');
+  const matFiles = Array.isArray(matGroup?.files) ? matGroup.files : [];
+  const mdNode = matFiles.find((f) => f.name === '题解.md');
+  const pdfNode = matFiles.find((f) => f.name === '题.pdf');
+  ok('文件树标注文本文件（md=true / pdf=false）', !!mdNode && mdNode.text === true && !!pdfNode && pdfNode.text === false, JSON.stringify(matFiles.map((f) => ({ n: f.name, t: f.text }))));
 
   /* 5. 文档区 */
   const created = await req('/api/docs', { method: 'POST', token, body: { title: '项目方案' } });

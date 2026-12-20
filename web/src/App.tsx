@@ -445,6 +445,8 @@ export default function App() {
     ? NAV.filter((n) => GUEST_VIEWS.has(n.key))
     : NAV.filter((n) => n.key !== 'audit' || (isOwner && auditEnabled));
   const selFile = findFile(tree, rel);
+  // code/ 可写；paper/materials 为只读目录（文本文件在编辑器里只读打开）
+  const fileReadOnly = !!rel && !rel.startsWith('code/');
   // 顶栏徽标语义：仅展示“当前活跃连接”的在线成员（历史登录成员不再混入）
   const onlineNames = s.users.filter((u) => u.online).map((u) => u.name);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -507,11 +509,6 @@ export default function App() {
             />
             {s.connected && s.rtt > 0 && <span className="rtt" title="心跳往返时延">信号 {s.rtt}ms</span>}
             <span className="dim urlhint">{location.host}</span>
-            {!guestMode && info?.controlUrl && (
-              <a className="small-btn hub-link" href={info.controlUrl} title="返回工作台列表（管理页）">
-                工作台列表
-              </a>
-            )}
             {guestMode ? (
               <span className="badge guest-badge" title="访客只读模式：只能查看，不能修改">
                 {`访客（只读）· ${user.guestName || user.name.replace(/^访客·/, '')}`}
@@ -558,7 +555,14 @@ export default function App() {
           <OversizeFile file={selFile} />
         ) : (
           <React.Suspense fallback={<EditorLoading />}>
-            <Editor key={rel} rel={rel} user={user} readOnly={guestMode} onGoRun={() => setView('run')} />
+            <Editor
+              key={rel}
+              rel={rel}
+              user={user}
+              readOnly={guestMode || fileReadOnly}
+              plainReadOnly={fileReadOnly}
+              onGoRun={() => setView('run')}
+            />
           </React.Suspense>
         ))}
         {view === 'editor' && !selFile && (treeErr
@@ -615,7 +619,7 @@ function DocsLoading() {
 function OversizeFile({ file }: { file: FileMeta }) {
   return (
     <div className="mw-empty">
-      <p className="err">文件超过 2MB，暂不支持在线编辑，请下载后本地处理</p>
+      <p className="err">文件超过 2MB，暂不支持在线查看/编辑，请下载后本地处理</p>
       <p className="dim small">{file.rel} · {fmtBytes(file.size)}</p>
       <a
         className="small-btn"

@@ -12,11 +12,47 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const express = require('express');
 const multer = require('multer');
+const serverSettings = require('./settings');
 
 const COOKIE = 'mwadmin';
 const SESSION_HOURS = 12;
+
+function lanIpList() {
+  try {
+    const list = [];
+    for (const entries of Object.values(os.networkInterfaces())) {
+      for (const a of entries || []) {
+        if (!a || a.family !== 'IPv4' || a.internal) continue;
+        if (/^127\./.test(a.address) || /^169\.254\./.test(a.address)) continue;
+        list.push(a.address);
+      }
+    }
+    const score = (ip) => (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) ? 0 : 1);
+    list.sort((a, b) => score(a) - score(b));
+    return Array.from(new Set(list));
+  } catch {
+    return [];
+  }
+}
+
+function cloudflaredStatus(dataDir) {
+  const candidates = [
+    path.join(dataDir, 'control', 'bin', 'cloudflared.exe'),
+    path.join(path.dirname(process.execPath), 'cloudflared.exe'),
+    path.join(__dirname, '..', '..', 'tools', 'bin', 'cloudflared.exe'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).isFile()) {
+        return { present: true, path: p, size: fs.statSync(p).size };
+      }
+    } catch { /* ignore */ }
+  }
+  return { present: false };
+}
 
 function ensureAdminCode(dataDir) {
   const dir = path.join(dataDir, 'control');
@@ -62,7 +98,7 @@ function safeEqual(a, b) {
 }
 
 function createAdminApi({ hub, dataDir, controlPort, version }) {
-  const adminCode = ensureAdminCode(dataDir);
+  let adminCode = ensureAdminCode(dataDir);
   const secret = loadSecret(dataDir);
   const adminCodeFile = path.join(dataDir, 'control', 'admin-code.txt');
   const attempts = new Map();
@@ -150,6 +186,71 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
   /* ---------------- 状态 ---------------- */
   router.get('/state', requireAdmin, (req, res) => {
     res.json({ ok: true, version, controlPort: portNow(), adminCodeFile, ...hub.state() });
+  });
+
+  /* ---------------- 配置服务器（全局默认参数 / 管理口令） ---------------- */
+  router.get('/settings', requireAdmin, (req, res) => {
+    const st = hub.state();
+    const running = st.workspaces.filter((w) => w.status === 'running').length;
+    res.json({
+      ok: true,
+      info: {
+        version,
+        controlPort: portNow(),
+        adminCodeFile,
+        dataDir,
+        root: hub.root,
+        archiveDir: hub.archiveDir,
+        competitionRoot: hub.competitionRoot,
+        rootFallback: !!st.rootFallback,
+        node: process.version,
+        platform: process.platform,
+        pid: process.pid,
+        uptimeSec: Math.round(process.uptime()),
+        lanIps: lanIpList(),
+        cloudflared: cloudflaredStatus(dataDir),
+        workspaces: st.workspaces.length,
+        archived: st.archived.length,
+        running,
+      },
+      settings: hub.getServerSettings(),
+      defaults: serverSettings.defaults(),
+      ranges: serverSettings.ranges(),
+    });
+  });
+
+  router.post('/settings', requireAdmin, (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const input = body.settings && typeof body.settings === 'object' ? body.settings : body;
+    let next;
+    try {
+      next = hub.updateServerSettings(input);
+    } catch (e) {
+      return res.status(400).json({ ok: false, msg: e && e.message ? e.message : '设置无效' });
+    }
+    const st = hub.state();
+    return res.json({
+      ok: true,
+      settings: next,
+      running: st.workspaces.filter((w) => w.status === 'running').length,
+      msg: '已保存；重启工作台后生效',
+    });
+  });
+
+  router.post('/admin-code', requireAdmin, (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const code = String(body.code == null ? '' : body.code).trim();
+    if (!/^[\x21-\x7e]{4,64}$/.test(code)) {
+      return res.status(400).json({ ok: false, msg: '管理口令需为 4~64 位字母/数字/符号，且不能包含空格' });
+    }
+    try {
+      fs.mkdirSync(path.dirname(adminCodeFile), { recursive: true });
+      fs.writeFileSync(adminCodeFile, code, 'utf8');
+    } catch (e) {
+      return res.status(500).json({ ok: false, msg: `保存管理口令失败：${e.code || e.message}` });
+    }
+    adminCode = code;
+    return res.json({ ok: true, changed: true, adminCodeFile });
   });
 
   /* ---------------- 访客（只读旁观）管理 ---------------- */

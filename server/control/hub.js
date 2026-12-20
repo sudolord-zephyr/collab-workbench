@@ -18,6 +18,7 @@ const { spawn } = require('child_process');
 const { Registry, nowIso } = require('./registry');
 const { ensureBinary, startTunnel } = require('./cloudflared');
 const gueststore = require('../gueststore');
+const serverSettings = require('./settings');
 const {
   spawnChild, killTree, isAlive, pidMatchesImage, selfImageName, waitSpawn,
   waitHealth, canListen, waitExit,
@@ -225,6 +226,19 @@ class Hub {
     this._busy = new Map();
     /** 正在创建的工作台名称（并发同名创建互斥） */
     this._creating = new Set();
+    /** 管理页「配置服务器」全局默认参数（settings.json） */
+    this.serverSettings = serverSettings.load(this.dataDir);
+  }
+
+  getServerSettings() {
+    return { ...this.serverSettings };
+  }
+
+  updateServerSettings(input) {
+    const next = serverSettings.normalize(input);
+    serverSettings.save(this.dataDir, next);
+    this.serverSettings = next;
+    return this.getServerSettings();
   }
 
   /** 同一工作台同一时刻只允许一个生命周期操作 */
@@ -609,6 +623,7 @@ class Hub {
   _envFor(ws, port, publicUrl) {
     const env = {
       ...process.env,
+      ...serverSettings.envFor(this.serverSettings),
       MW_ROLE: 'child',
       PORT: String(port),
       MW_HOST: '0.0.0.0',

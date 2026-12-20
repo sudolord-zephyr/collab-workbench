@@ -152,9 +152,12 @@ app.get('/api/file', auth.requireAuth, (req, res) => {
   let size = 0;
   try { size = fs.statSync(abs).size; } catch { /* ignore */ }
   if (size > textfiles.MAX_EDIT_BYTES) {
-    return res.status(413).json({ ok: false, msg: '文件超过 2MB，暂不支持在线编辑，请下载后本地处理', size });
+    return res.status(413).json({ ok: false, msg: '文件超过 2MB，暂不支持在线查看/编辑，请下载后本地处理', size });
   }
-  return res.json({ ok: true, rel: safe, size, content: fs.readFileSync(abs, 'utf8') });
+  return res.json({
+    ok: true, rel: safe, size, readOnly: !safe.startsWith('code/'),
+    content: fs.readFileSync(abs, 'utf8'),
+  });
 });
 
 // 只读下载/预览：materials 下的赛题、材料（任意扩展名），也兼容 code/paper 文本件

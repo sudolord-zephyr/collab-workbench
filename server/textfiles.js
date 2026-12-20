@@ -116,9 +116,30 @@ function safePaperRel(rel) {
   return r;
 }
 
-/** 可读文本：code 文本 / 旧 paper 文本 */
+/** 旧版论文区任意文本文件（只读查看，不用于协同写） */
+function safePaperReadRel(rel) {
+  if (typeof rel !== 'string') return null;
+  const r = rel.replace(/\\/g, '/').trim();
+  if (!r || r.length > MAX_PATH_LEN) return null;
+  if (r.startsWith('/') || /^[a-zA-Z]:/.test(r)) return null;
+  const parts = r.split('/');
+  if (parts[0] !== 'paper' || parts.length !== 2) return null;
+  if (!safeSegment(parts[1])) return null;
+  if (!isTextName(parts[1])) return null;
+  return r;
+}
+
+/** 只读材料区中的文本文件（只读查看；PDF/图片等二进制不在此列） */
+function safeMaterialReadRel(rel) {
+  const m = safeMaterialRel(rel);
+  if (!m) return null;
+  const name = m.split('/').pop();
+  return isTextName(name) ? m : null;
+}
+
+/** 可读文本：code 文本 / paper 文本 / materials 文本（均只读路由读取；写操作仍只允许 code） */
 function safeReadRel(rel) {
-  return safeCodeRel(rel) || safePaperRel(rel);
+  return safeCodeRel(rel) || safePaperRel(rel) || safePaperReadRel(rel) || safeMaterialReadRel(rel);
 }
 
 /** 新建文件模板 */
@@ -168,7 +189,7 @@ function listDir(absRoot, relRoot, depth, budget) {
       budget.left--;
       let size = 0;
       try { size = fs.statSync(abs).size; } catch { /* ignore */ }
-      out.files.push({ type: 'file', name, rel, size });
+      out.files.push({ type: 'file', name, rel, size, text: isTextName(name) });
     }
   }
   return out;
@@ -194,7 +215,7 @@ function listTree(workspaceRoot) {
     try {
       for (const e of fs.readdirSync(paperAbs, { withFileTypes: true })) {
         if (!e.isFile() || e.name.startsWith('.')) continue;
-        files.push({ type: 'file', name: e.name, rel: `paper/${e.name}`, size: fs.statSync(path.join(paperAbs, e.name)).size });
+        files.push({ type: 'file', name: e.name, rel: `paper/${e.name}`, size: fs.statSync(path.join(paperAbs, e.name)).size, text: isTextName(e.name) });
       }
     } catch { /* ignore */ }
     if (files.length) {
@@ -216,6 +237,8 @@ module.exports = {
   safeCodeDir,
   safeMaterialRel,
   safePaperRel,
+  safePaperReadRel,
+  safeMaterialReadRel,
   safeReadRel,
   templateFor,
   listTree,

@@ -54,6 +54,47 @@ export interface GuestAdmin {
   decided: GuestDecided[];
 }
 
+export interface ServerSettings {
+  runPolicy: 'auto' | 'owner' | 'all';
+  runTimeoutSec: number | null;
+  runConcurrency: number | null;
+  runMaxOutputMb: number | null;
+  tokenTtlHours: number | null;
+  maxUploadMb: number | null;
+  chunkMb: number | null;
+  trashDays: number | null;
+  auditKeepDays: number | null;
+  gitEnabled: 'auto' | 'on' | 'off';
+}
+
+export interface ServerInfo {
+  version: string;
+  controlPort: number;
+  adminCodeFile: string;
+  dataDir: string;
+  root: string;
+  archiveDir: string;
+  competitionRoot?: string;
+  rootFallback?: boolean;
+  node: string;
+  platform: string;
+  pid: number;
+  uptimeSec: number;
+  lanIps: string[];
+  cloudflared: { present: boolean; path?: string; size?: number };
+  workspaces: number;
+  archived: number;
+  running: number;
+}
+
+export interface ServerSettingsResponse {
+  ok: boolean;
+  info: ServerInfo;
+  settings: ServerSettings;
+  defaults: Record<string, string | number>;
+  ranges: Record<string, any>;
+}
+
 export interface HubState {
   ok: boolean;
   version: string;
@@ -195,6 +236,19 @@ export const api = {
     request<{ ok: boolean; action: string; rid: string }>(
       `/workspaces/${id}/guests/decision`,
       { method: 'POST', body: JSON.stringify({ requestId, action }) },
+    ),
+  settings: () => request<ServerSettingsResponse>('/settings'),
+  saveSettings: (settings: ServerSettings) =>
+    request<{ ok: boolean; settings: ServerSettings; running: number; msg?: string }>(
+      '/settings',
+      { method: 'POST', body: JSON.stringify({ settings }) },
+      30_000,
+    ),
+  changeAdminCode: (code: string) =>
+    request<{ ok: boolean; changed: boolean; adminCodeFile?: string }>(
+      '/admin-code',
+      { method: 'POST', body: JSON.stringify({ code }) },
+      30_000,
     ),
 };
 
