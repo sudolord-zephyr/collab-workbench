@@ -19,6 +19,7 @@ const { Registry, nowIso } = require('./registry');
 const { ensureBinary, startTunnel } = require('./cloudflared');
 const gueststore = require('../gueststore');
 const serverSettings = require('./settings');
+const cloudStore = require('./cloud-store');
 const {
   spawnChild, killTree, isAlive, pidMatchesImage, selfImageName, waitSpawn,
   waitHealth, canListen, waitExit,
@@ -228,6 +229,8 @@ class Hub {
     this._creating = new Set();
     /** 管理页「配置服务器」全局默认参数（settings.json） */
     this.serverSettings = serverSettings.load(this.dataDir);
+    /** 云服务器 / 公网地址 / 云同步配置（cloud.json） */
+    this.cloud = cloudStore.load(this.dataDir);
   }
 
   getServerSettings() {
@@ -239,6 +242,21 @@ class Hub {
     serverSettings.save(this.dataDir, next);
     this.serverSettings = next;
     return this.getServerSettings();
+  }
+
+  getCloudConfig() {
+    return {
+      ...this.cloud,
+      ssh: { ...(this.cloud.ssh || {}) },
+      sync: { ...(this.cloud.sync || {}) },
+    };
+  }
+
+  updateCloudConfig(input) {
+    const next = cloudStore.normalize(input, this.cloud);
+    cloudStore.save(this.dataDir, next);
+    this.cloud = next;
+    return this.getCloudConfig();
   }
 
   /** 同一工作台同一时刻只允许一个生命周期操作 */
@@ -620,7 +638,7 @@ class Hub {
   }
 
   /* ------------------------------ 子进程 ------------------------------ */
-  _envFor(ws, port, publicUrl) {
+  _envFor(ws, port, publicUrl, { direct = false } = {}) {
     const env = {
       ...process.env,
       ...serverSettings.envFor(this.serverSettings),
@@ -636,7 +654,8 @@ class Hub {
     };
     if (publicUrl) {
       env.MW_PUBLIC_URL = publicUrl;
-      env.MW_TRUST_PROXY = '1';
+      // 隧道/反代后面才信任 X-Forwarded-For；云服务器直连 IP:端口时必须为 0，防伪造来源 IP
+      env.MW_TRUST_PROXY = direct ? '0' : '1';
     } else {
       delete env.MW_PUBLIC_URL;
       delete env.MW_TRUST_PROXY;
@@ -667,26 +686,37 @@ class Hub {
     rt.startedAt = Date.now();
 
     let publicUrl = '';
+    let directPublic = false;
     if (ws.mode === 'public') {
-      // 每次启动都重新建隧道（快速隧道地址本就每次变化）
-      if (rt.tunnelStop) { try { rt.tunnelStop(); } catch { /* ignore */ } }
-      rt.tunnelStop = null;
-      rt.publicUrl = '';
-      try {
-        publicUrl = await this._startTunnel(ws, ws.port);
-        ws.publicUrl = publicUrl;
-        this.registry.update(ws.id, { publicUrl });
-      } catch (e) {
-        // 隧道失败自动回退局域网，工作台仍可用
-        rt.warning = e.message;
-        ws.mode = 'lan';
-        ws.publicUrl = '';
-        this.registry.update(ws.id, { mode: 'lan', publicUrl: '' });
-        publicUrl = '';
+      const base = this.cloud && this.cloud.publicBase;
+      if (base) {
+        // 云服务器直连：公网地址 = 配置的公网地址 + 工作台端口；不启动 Cloudflare 隧道
+        publicUrl = cloudStore.publicUrlFor(base, ws.port);
+        directPublic = true;
+        rt.publicUrl = publicUrl;
+        rt.tunnelStop = null;
+        rt.tunnelPid = null;
+      } else {
+        // 每次启动都重新建隧道（快速隧道地址本就每次变化）
+        if (rt.tunnelStop) { try { rt.tunnelStop(); } catch { /* ignore */ } }
+        rt.tunnelStop = null;
+        rt.publicUrl = '';
+        try {
+          publicUrl = await this._startTunnel(ws, ws.port);
+          ws.publicUrl = publicUrl;
+          this.registry.update(ws.id, { publicUrl });
+        } catch (e) {
+          // 隧道失败自动回退局域网，工作台仍可用
+          rt.warning = e.message;
+          ws.mode = 'lan';
+          ws.publicUrl = '';
+          this.registry.update(ws.id, { mode: 'lan', publicUrl: '' });
+          publicUrl = '';
+        }
       }
     }
 
-    const env = this._envFor(ws, ws.port, publicUrl);
+    const env = this._envFor(ws, ws.port, publicUrl, { direct: directPublic });
     const logPath = path.join(ws.dir, 'runtime', 'server.log');
     let child;
     try {
@@ -723,7 +753,7 @@ class Hub {
     }
     rt.status = 'running';
     rt.startedAt = Date.now();
-    if (publicUrl) {
+    if (publicUrl && !directPublic) {
       // 公网就绪校验放后台，不阻塞创建/启动请求（最长 20s 只影响 warning）
       this._verifyPublicLater(ws, rt, publicUrl);
     }

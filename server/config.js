@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 const ROOT = path.resolve(__dirname, '..');
 // 打包后 exe 同级目录（数据/运行时/共享默认落在这里；快照内路径只用于内嵌 web/dist 资源）
 const APP_ROOT = process.pkg ? path.dirname(process.execPath) : ROOT;

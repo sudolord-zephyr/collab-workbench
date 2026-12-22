@@ -16,6 +16,9 @@ const os = require('os');
 const express = require('express');
 const multer = require('multer');
 const serverSettings = require('./settings');
+const syncScope = require('./sync-scope');
+const cloudStore = require('./cloud-store');
+const { createCloudSync } = require('./cloud-sync');
 
 const COOKIE = 'mwadmin';
 const SESSION_HOURS = 12;
@@ -102,6 +105,7 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
   const secret = loadSecret(dataDir);
   const adminCodeFile = path.join(dataDir, 'control', 'admin-code.txt');
   const attempts = new Map();
+  const cloudSync = createCloudSync({ hub, dataDir });
   // 赛题/材料上传：内存暂存，随后由 hub.saveMaterials 写入 workspace\materials
   const memUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 64 * 1024 * 1024 } });
   // controlPort 在监听前无法确定（8080 被占会顺延），因此允许传函数延迟取值
@@ -253,6 +257,48 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
     return res.json({ ok: true, changed: true, adminCodeFile });
   });
 
+  /* ---------------- 云服务器 / 云同步 ---------------- */
+  router.get('/cloud', requireAdmin, (req, res) => {
+    res.json({ ok: true, config: cloudStore.mask(hub.getCloudConfig()), status: cloudSync.getStatus() });
+  });
+
+  router.post('/cloud', requireAdmin, (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const input = body.cloud && typeof body.cloud === 'object' ? body.cloud : body;
+    try {
+      const next = hub.updateCloudConfig(input);
+      res.json({ ok: true, config: cloudStore.mask(next), status: cloudSync.getStatus() });
+    } catch (e) {
+      res.status(400).json({ ok: false, msg: e.message || '云服务器配置无效' });
+    }
+  });
+
+  router.post('/cloud/test', requireAdmin, ah(async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const input = body.cloud && typeof body.cloud === 'object' ? body.cloud : null;
+    try {
+      const r = await cloudSync.testConnection(input);
+      res.json(r);
+    } catch (e) {
+      res.status(400).json({ ok: false, msg: e.message || '连接测试失败' });
+    }
+  }));
+
+  router.post('/cloud/sync', requireAdmin, ah(async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const config = body.cloud && typeof body.cloud === 'object' ? body.cloud : null;
+    try {
+      const r = cloudSync.startSync({ force: !!body.force, config });
+      res.json({ ok: true, ...r, status: cloudSync.getStatus() });
+    } catch (e) {
+      res.status(e && e.code === 'sync_busy' ? 409 : 400).json({ ok: false, msg: e.message || '无法启动同步', code: e && e.code ? e.code : '' });
+    }
+  }));
+
+  router.get('/cloud/status', requireAdmin, (req, res) => {
+    res.json({ ok: true, config: cloudStore.mask(hub.getCloudConfig()), status: cloudSync.getStatus() });
+  });
+
   /* ---------------- 访客（只读旁观）管理 ---------------- */
   router.get('/workspaces/:id/guests', requireAdmin, (req, res) => {
     res.json(hub.guestAdmin(req.params.id));
@@ -324,6 +370,84 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const r = hub.openFolder(body.id, body.which === 'root' ? 'root' : 'workspace');
     res.json({ ok: true, ...r });
+  });
+
+  /* ---------------- 云同步（云端文件接口；只经 SSH 隧道/本机访问） ---------------- */
+  router.get('/sync/manifest', requireAdmin, ah(async (req, res) => {
+    const r = await syncScope.scan(hub.root);
+    res.json({ ok: true, root: hub.root, generatedAt: new Date().toISOString(), files: r.files, skipped: r.skipped });
+  }));
+
+  router.get('/sync/file', requireAdmin, (req, res) => {
+    const hit = syncScope.resolveInside(hub.root, String(req.query.path || ''));
+    if (!hit) return res.status(400).json({ ok: false, msg: '同步路径非法或不在同步范围内' });
+    let st;
+    try { st = fs.statSync(hit.abs); } catch { return res.status(404).json({ ok: false, msg: '文件不存在' }); }
+    if (!st.isFile()) return res.status(400).json({ ok: false, msg: '不是普通文件' });
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', String(st.size));
+    res.setHeader('X-Sync-Mtime', String(Math.round(st.mtimeMs)));
+    const stream = fs.createReadStream(hit.abs);
+    stream.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
+    stream.pipe(res);
+  });
+
+  router.put('/sync/file', requireAdmin, (req, res) => {
+    const hit = syncScope.resolveInside(hub.root, String(req.query.path || ''));
+    if (!hit) {
+      req.resume();
+      return res.status(400).json({ ok: false, msg: '同步路径非法或不在同步范围内' });
+    }
+    const dir = path.dirname(hit.abs);
+    const tmp = path.join(dir, `.workbench-sync-tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`);
+    let finished = false;
+    let size = 0;
+    const hash = crypto.createHash('sha256');
+    let ws;
+    const fail = (status, msg) => {
+      if (finished) return;
+      finished = true;
+      try { ws && ws.destroy(); } catch { /* ignore */ }
+      try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+      if (!res.headersSent) res.status(status).json({ ok: false, msg });
+    };
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      ws = fs.createWriteStream(tmp);
+    } catch (e) {
+      return res.status(500).json({ ok: false, msg: `无法创建目标文件：${e.message}` });
+    }
+    req.on('data', (c) => { size += c.length; hash.update(c); });
+    req.on('aborted', () => fail(499, '上传中断'));
+    req.on('error', (e) => fail(500, `上传失败：${e.message || e}`));
+    ws.on('error', (e) => fail(500, `写入失败：${e.message || e}`));
+    ws.on('finish', () => {
+      if (finished) return;
+      try {
+        fs.renameSync(tmp, hit.abs);
+        const mt = Number(req.headers['x-sync-mtime']);
+        if (Number.isFinite(mt) && mt > 0) {
+          try { const d = new Date(mt); fs.utimesSync(hit.abs, d, d); } catch { /* ignore */ }
+        }
+        finished = true;
+        res.json({ ok: true, path: hit.rel, size, sha256: hash.digest('hex') });
+      } catch (e) {
+        fail(500, `写入失败：${e.message || e}`);
+      }
+    });
+    req.pipe(ws);
+  });
+
+  router.post('/sync/delete', requireAdmin, (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const hit = syncScope.resolveInside(hub.root, String(body.path || ''));
+    if (!hit) return res.status(400).json({ ok: false, msg: '同步路径非法或不在同步范围内' });
+    try {
+      fs.rmSync(hit.abs, { force: true });
+    } catch (e) {
+      return res.status(500).json({ ok: false, msg: `删除失败：${e.code || e.message}` });
+    }
+    return res.json({ ok: true, path: hit.rel });
   });
 
   return { router, adminCode, adminCodeFile };

@@ -1,12 +1,15 @@
 /**
- * ServerConfig.tsx —— 管理页「配置服务器」
+ * ServerConfig.tsx —— 管理页「设置」
  *
- * 1) 服务器信息（只读）：版本/端口/目录/局域网地址/cloudflared 状态/工作台数量；
- * 2) 全局默认参数：保存到 数据/control/settings.json，作为新启动/重启工作台的默认环境；
- * 3) 修改管理口令（写入 数据/control/admin-code.txt）。
+ * 1) 云服务器与同步：本机公网地址（云服务器直连）、SSH 连接、云端双向同步、冲突策略、状态/日志；
+ * 2) 服务器信息（只读）：版本/端口/目录/局域网地址/cloudflared 状态/工作台数量；
+ * 3) 全局默认参数：保存到 数据/control/settings.json，作为新启动/重启工作台的默认环境；
+ * 4) 修改管理口令（写入 数据/control/admin-code.txt）。
  */
 import React from 'react';
-import { api, fmtBytes, ServerInfo, ServerSettings, ServerSettingsResponse } from './api';
+import {
+  api, fmtBytes, CloudConfig, CloudStatus, CloudTestResponse, ServerInfo, ServerSettings, ServerSettingsResponse,
+} from './api';
 
 interface Props {
   notify: (kind: 'ok' | 'err', text: string) => void;
@@ -90,6 +93,81 @@ function fmtUptime(sec: number): string {
   return `${m} 分钟 ${s % 60} 秒`;
 }
 
+interface CloudForm {
+  publicBase: string;
+  host: string;
+  port: string;
+  user: string;
+  keyPath: string;
+  adminPort: string;
+  adminCode: string;
+  auto: boolean;
+  intervalMin: string;
+  conflictPolicy: 'newest' | 'local' | 'remote';
+}
+
+function emptyCloudForm(): CloudForm {
+  return {
+    publicBase: '', host: '', port: '22', user: '', keyPath: '', adminPort: '8080', adminCode: '',
+    auto: false, intervalMin: '10', conflictPolicy: 'newest',
+  };
+}
+
+function toCloudForm(c: CloudConfig | null | undefined): CloudForm {
+  if (!c) return emptyCloudForm();
+  return {
+    publicBase: c.publicBase || '',
+    host: c.ssh?.host || '',
+    port: String(c.ssh?.port || 22),
+    user: c.ssh?.user || '',
+    keyPath: c.ssh?.keyPath || '',
+    adminPort: String(c.ssh?.adminPort || 8080),
+    adminCode: '',
+    auto: !!c.sync?.auto,
+    intervalMin: String(c.sync?.intervalMin || 10),
+    conflictPolicy: (c.sync?.conflictPolicy || 'newest') as CloudForm['conflictPolicy'],
+  };
+}
+
+function fromCloudForm(f: CloudForm): { cloud?: CloudConfig; error?: string } {
+  const int = (v: string, label: string, fallback: number): { value?: number; error?: string } => {
+    const t = String(v || '').trim();
+    if (!t) return { value: fallback };
+    const n = Number(t);
+    if (!Number.isFinite(n) || !Number.isInteger(n)) return { error: `${label} 必须是整数` };
+    return { value: n };
+  };
+  const port = int(f.port, 'SSH 端口', 22);
+  if (port.error) return { error: port.error };
+  const adminPort = int(f.adminPort, '云端管理端口', 8080);
+  if (adminPort.error) return { error: adminPort.error };
+  const intervalMin = int(f.intervalMin, '自动同步间隔', 10);
+  if (intervalMin.error) return { error: intervalMin.error };
+  return {
+    cloud: {
+      publicBase: f.publicBase.trim(),
+      ssh: {
+        host: f.host.trim(),
+        port: port.value || 22,
+        user: f.user.trim(),
+        keyPath: f.keyPath.trim(),
+        adminPort: adminPort.value || 8080,
+      },
+      adminCode: f.adminCode.trim(),
+      sync: {
+        auto: f.auto,
+        intervalMin: intervalMin.value || 10,
+        conflictPolicy: f.conflictPolicy,
+      },
+    },
+  };
+}
+
+function fmtTime(ms?: number): string {
+  if (!ms) return '—';
+  try { return new Date(ms).toLocaleString(); } catch { return String(ms); }
+}
+
 export default function ServerConfig({ notify }: Props) {
   const [data, setData] = React.useState<ServerSettingsResponse | null>(null);
   const [form, setForm] = React.useState<FormState>(() => emptyForm());
@@ -102,13 +180,24 @@ export default function ServerConfig({ notify }: Props) {
   const [codeBusy, setCodeBusy] = React.useState(false);
   const [codeMsg, setCodeMsg] = React.useState('');
   const [codeErr, setCodeErr] = React.useState('');
+  const [cloud, setCloud] = React.useState<CloudConfig | null>(null);
+  const [cloudForm, setCloudForm] = React.useState<CloudForm>(() => emptyCloudForm());
+  const [cloudStatus, setCloudStatus] = React.useState<CloudStatus | null>(null);
+  const [cloudErr, setCloudErr] = React.useState('');
+  const [cloudMsg, setCloudMsg] = React.useState('');
+  const [cloudBusy, setCloudBusy] = React.useState<'' | 'save' | 'test' | 'sync'>('');
+  const [forceSync, setForceSync] = React.useState(false);
+  const [testInfo, setTestInfo] = React.useState<CloudTestResponse | null>(null);
 
   const load = React.useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const r = await api.settings();
+      const [r, cr] = await Promise.all([api.settings(), api.cloud()]);
       setData(r);
       setForm(toForm(r.settings));
+      setCloud(cr.config);
+      setCloudForm(toCloudForm(cr.config));
+      setCloudStatus(cr.status);
       setErr('');
     } catch (e) {
       setErr(e instanceof Error ? e.message : '读取服务器配置失败');
@@ -120,6 +209,104 @@ export default function ServerConfig({ notify }: Props) {
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  // 同步状态轮询（设置页打开时每 2.5 秒刷新一次；即使非同步中也用于显示自动同步结果）
+  React.useEffect(() => {
+    let alive = true;
+    const t = window.setInterval(async () => {
+      try {
+        const r = await api.cloudStatus();
+        if (!alive) return;
+        setCloudStatus(r.status);
+        setCloud((c) => (c ? { ...c, hasAdminCode: r.config.hasAdminCode } : c));
+      } catch { /* 忽略轮询失败 */ }
+    }, 2500);
+    return () => { alive = false; window.clearInterval(t); };
+  }, []);
+
+  const cloudPayload = (): CloudConfig | null => {
+    const p = fromCloudForm(cloudForm);
+    if (!p.cloud) {
+      setCloudErr(p.error || '云服务器配置格式不正确');
+      return null;
+    }
+    return p.cloud;
+  };
+
+  const saveCloudConfig = async (): Promise<CloudConfig> => {
+    const payload = cloudPayload();
+    if (!payload) throw new Error('云服务器配置格式不正确');
+    const r = await api.saveCloud(payload);
+    setCloud(r.config);
+    setCloudForm((f) => ({ ...toCloudForm(r.config), auto: f.auto, intervalMin: f.intervalMin, conflictPolicy: f.conflictPolicy }));
+    setCloudStatus(r.status);
+    return r.config;
+  };
+
+  const handleSaveCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cloudBusy) return;
+    setCloudErr('');
+    setCloudMsg('');
+    setCloudBusy('save');
+    try {
+      const cfg = await saveCloudConfig();
+      const msg = cfg.publicBase
+        ? '云服务器配置已保存；公网地址对之后新建/重启的工作台生效'
+        : '云服务器配置已保存';
+      setCloudMsg(msg);
+      notify('ok', '云服务器配置已保存');
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : '保存云服务器配置失败';
+      setCloudErr(m);
+      notify('err', m);
+    } finally {
+      setCloudBusy('');
+    }
+  };
+
+  const handleTestCloud = async () => {
+    if (cloudBusy) return;
+    setCloudErr('');
+    setCloudMsg('');
+    setTestInfo(null);
+    const payload = cloudPayload();
+    if (!payload) return;
+    setCloudBusy('test');
+    try {
+      const r = await api.testCloud(payload);
+      setTestInfo(r);
+      setCloudMsg(`连接成功：云端 v${r.remote?.version || ''}，根目录 ${r.remote?.root || '—'}，工作台 ${r.remote?.workspaces ?? 0} 个（运行中 ${r.remote?.running ?? 0}）`);
+      notify('ok', 'SSH 连接成功');
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : '连接测试失败';
+      setCloudErr(m);
+      notify('err', m);
+    } finally {
+      setCloudBusy('');
+    }
+  };
+
+  const handleSync = async () => {
+    if (cloudBusy) return;
+    setCloudErr('');
+    setCloudMsg('');
+    setCloudBusy('sync');
+    try {
+      await saveCloudConfig();
+      await api.syncCloud(forceSync);
+      setCloudMsg(forceSync ? '已开始强制同步（忽略删除保护）…' : '已开始同步…');
+      notify('ok', '已开始同步');
+      const r = await api.cloudStatus();
+      setCloudStatus(r.status);
+    } catch (e2) {
+      const m = e2 instanceof Error ? e2.message : '启动同步失败';
+      setCloudErr(m);
+      notify('err', m);
+    } finally {
+      setCloudBusy('');
+    }
+  };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,13 +388,15 @@ export default function ServerConfig({ notify }: Props) {
   const info: ServerInfo = data.info;
   const defaults = data.defaults || {};
   const ranges = data.ranges || {};
+  const cLast = cloudStatus?.lastResult || null;
+  const cLogs = (cloudStatus?.logs || []).slice(-12);
 
   return (
     <div className="hub-config">
       <div className="hub-section-head">
-        <h2>配置服务器</h2>
+        <h2>设置</h2>
         <div className="hub-head-actions">
-          <span className="hub-hint">保存后对新建/重启的工作台生效</span>
+          <span className="hub-hint">云服务器与同步、全局默认参数、管理口令、服务器信息</span>
           <button className="hub-btn small" onClick={() => { void load(); }} disabled={loading}>刷新</button>
         </div>
       </div>
@@ -217,6 +406,159 @@ export default function ServerConfig({ notify }: Props) {
           <span>默认根目录不可写，当前工作台临时放在 <code>{info.root}</code>；数据目录为 <code>{info.dataDir}</code>。</span>
         </div>
       )}
+
+      <section className="hub-config-section">
+        <h3>云服务器与同步</h3>
+        <div className="hub-hint">
+          把工作台部署到云服务器后，在<strong>云端</strong>的「设置」里填写「本机公网地址」，公网模式的工作台会直接使用
+          {' '}<code>http://公网IP:端口</code>{' '}访问（不再走 Cloudflare 隧道）；本机 exe 留空即可。SSH 与同步配置通常填在<strong>本机</strong>的管理页，
+          用来把本地工作区与云端做双向同步。
+        </div>
+        <form className="hub-form" onSubmit={handleSaveCloud}>
+          <div className="hub-config-grid">
+            <label className="hub-field wide" title="云服务器上填 http://公网IP；每个工作台自动拼 :端口">
+              <span>本机公网地址（云服务器上填写）</span>
+              <input
+                value={cloudForm.publicBase}
+                onChange={(e) => setCloudForm({ ...cloudForm, publicBase: e.target.value })}
+                placeholder="例如 http://1.2.3.4（留空 = 公网模式仍走 Cloudflare 隧道）"
+              />
+            </label>
+            <label className="hub-field">
+              <span>云服务器 IP / 域名</span>
+              <input
+                value={cloudForm.host}
+                onChange={(e) => setCloudForm({ ...cloudForm, host: e.target.value })}
+                placeholder="例如 1.2.3.4"
+              />
+            </label>
+            <label className="hub-field">
+              <span>SSH 端口</span>
+              <input
+                inputMode="numeric"
+                value={cloudForm.port}
+                onChange={(e) => setCloudForm({ ...cloudForm, port: e.target.value })}
+                placeholder="22"
+              />
+            </label>
+            <label className="hub-field">
+              <span>SSH 用户名</span>
+              <input
+                value={cloudForm.user}
+                onChange={(e) => setCloudForm({ ...cloudForm, user: e.target.value })}
+                placeholder="root / ubuntu"
+              />
+            </label>
+            <label className="hub-field">
+              <span>SSH 私钥路径（留空用 ssh-agent/默认密钥）</span>
+              <input
+                value={cloudForm.keyPath}
+                onChange={(e) => setCloudForm({ ...cloudForm, keyPath: e.target.value })}
+                placeholder="%USERPROFILE%\.ssh\id_ed25519_wb_cloud"
+              />
+            </label>
+            <label className="hub-field">
+              <span>云端管理端口</span>
+              <input
+                inputMode="numeric"
+                value={cloudForm.adminPort}
+                onChange={(e) => setCloudForm({ ...cloudForm, adminPort: e.target.value })}
+                placeholder="8080"
+              />
+            </label>
+            <label className="hub-field">
+              <span>云端管理口令（不是工作台口令）</span>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={cloudForm.adminCode}
+                onChange={(e) => setCloudForm({ ...cloudForm, adminCode: e.target.value })}
+                placeholder={cloud?.hasAdminCode ? '已保存（留空不修改）' : '云服务器的管理口令'}
+              />
+            </label>
+            <label className="hub-field">
+              <span>自动同步间隔（分钟）</span>
+              <input
+                inputMode="numeric"
+                value={cloudForm.intervalMin}
+                onChange={(e) => setCloudForm({ ...cloudForm, intervalMin: e.target.value })}
+                placeholder="10"
+              />
+            </label>
+            <label className="hub-field">
+              <span>双边冲突策略</span>
+              <select
+                value={cloudForm.conflictPolicy}
+                onChange={(e) => setCloudForm({ ...cloudForm, conflictPolicy: e.target.value as CloudForm['conflictPolicy'] })}
+              >
+                <option value="newest">较新者为主，另一份加 .conflict 副本（推荐）</option>
+                <option value="local">本地为主，云端旧版加 .conflict 副本</option>
+                <option value="remote">云端为主，本地旧版加 .conflict 副本</option>
+              </select>
+            </label>
+          </div>
+          <label className="hub-check">
+            <input
+              type="checkbox"
+              checked={cloudForm.auto}
+              onChange={(e) => setCloudForm({ ...cloudForm, auto: e.target.checked })}
+            />
+            自动同步（按上面的间隔定时执行双向同步）
+          </label>
+          <div className="hub-hint">
+            同步范围：工作台根目录下的工作区文件（code/docs/materials/share 等）与 code.txt/workspace.json；
+            不同步每个工作台的 <code>runtime/</code>（密钥/日志/访客状态）、回收站（<code>trash</code> / <code>.trash</code>）、<code>node_modules</code> 等。
+            两边都改同一文件时保留冲突副本；一次删除过多会被拦截，确认正常删除后再勾选下方「强制同步」。
+            同步期间尽量避免两边同时编辑；较大的目录首次同步可能需要几分钟。
+          </div>
+          <label className="hub-check">
+            <input type="checkbox" checked={forceSync} onChange={(e) => setForceSync(e.target.checked)} />
+            强制同步（忽略删除保护：仅在确认大量删除是正常操作时勾选）
+          </label>
+          {cloudErr && <div className="hub-error">{cloudErr}</div>}
+          {cloudMsg && <div className="hub-hint">{cloudMsg}</div>}
+          {testInfo && (
+            <div className="hub-hint">
+              云端信息：v{testInfo.remote?.version || ''} · 根目录 <code>{testInfo.remote?.root || '—'}</code>
+              {' '}· 工作台 {testInfo.remote?.workspaces ?? 0} 个（运行中 {testInfo.remote?.running ?? 0}）· 测试耗时 {testInfo.elapsedMs ?? 0}ms
+            </div>
+          )}
+          <div className="hub-modal-actions">
+            <button type="submit" className="hub-btn" disabled={!!cloudBusy}>
+              {cloudBusy === 'save' ? '保存中…' : '保存云配置'}
+            </button>
+            <button type="button" className="hub-btn" onClick={() => { void handleTestCloud(); }} disabled={!!cloudBusy}>
+              {cloudBusy === 'test' ? '测试中…' : '测试连接'}
+            </button>
+            <button type="button" className="hub-btn primary" onClick={() => { void handleSync(); }} disabled={!!cloudBusy}>
+              {cloudBusy === 'sync' ? '启动中…' : '立即同步'}
+            </button>
+          </div>
+        </form>
+        <div className="hub-sync-box">
+          <div className="hub-sync-head">
+            <b>同步状态</b>
+            <span className={cloudStatus?.running ? 'hub-sync-state on' : 'hub-sync-state'}>
+              {cloudStatus?.running ? '同步中…' : cLast ? (cLast.ok ? '上次成功' : '上次失败') : '尚未同步'}
+            </span>
+            <span className="hub-hint">上次成功：{fmtTime(cloudStatus?.lastSyncAt || (cLast?.ok ? cLast.at : undefined))}</span>
+          </div>
+          {cLast && cLast.ok && (
+            <div className="hub-hint">
+              上传 {cLast.uploaded ?? 0} · 下载 {cLast.downloaded ?? 0} · 删本地 {cLast.deletedLocal ?? 0} · 删云端 {cLast.deletedRemote ?? 0}
+              {' '}· 冲突 {cLast.conflicts ?? 0}{cLast.restored ? ` · 恢复 ${cLast.restored}` : ''} · 耗时 {((cLast.durationMs || 0) / 1000).toFixed(1)}s
+              {cLast.localFiles != null ? ` · 本地 ${cLast.localFiles} 个文件` : ''}
+            </div>
+          )}
+          {cLast && !cLast.ok && (
+            <div className="hub-error">
+              {cLast.error || '同步失败'}
+              {cLast.code === 'delete_guard' ? '（确认无误后勾选「强制同步」再点立即同步）' : ''}
+            </div>
+          )}
+          {cLogs.length > 0 && <pre className="hub-sync-log">{cLogs.join('\n')}</pre>}
+        </div>
+      </section>
 
       <section className="hub-config-section">
         <h3>服务器信息</h3>
@@ -232,6 +574,7 @@ export default function ServerConfig({ notify }: Props) {
           )}
           <div className="wide"><span>管家数据目录</span><code>{info.dataDir}</code></div>
           <div className="wide"><span>管理口令文件</span><code>{info.adminCodeFile}</code></div>
+          <div className="wide"><span>本机公网地址</span><b>{cloud?.publicBase || '未设置（公网模式走 Cloudflare 隧道）'}</b></div>
           <div className="wide"><span>局域网地址</span><b>{info.lanIps && info.lanIps.length ? info.lanIps.join('、') : '—'}</b></div>
           <div className="wide">
             <span>cloudflared（公网隧道）</span>

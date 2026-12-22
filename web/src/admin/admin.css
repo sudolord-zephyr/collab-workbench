@@ -256,6 +256,21 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .hub-info-grid code { word-break: break-all; color: #cfe4ff; }
 .hub-info-grid .wide { grid-column: 1 / -1; }
 .hub-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.hub-config-grid .wide { grid-column: 1 / -1; }
+.hub-check { display: flex; align-items: center; gap: 8px; color: #cbd6e2; font-size: 13px; cursor: pointer; }
+.hub-check input { width: 15px; height: 15px; accent-color: var(--accent); }
+.hub-sync-box {
+  border: 1px solid var(--border); border-radius: 10px; background: #0d141c;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+}
+.hub-sync-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.hub-sync-state { font-size: 12px; color: var(--dim); }
+.hub-sync-state.on { color: var(--green); }
+.hub-sync-log {
+  margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-family: Consolas, 'Cascadia Mono', monospace; font-size: 11px; line-height: 1.55; color: #9fb3c8;
+  background: #0a1017; border: 1px solid #1a2634; border-radius: 8px; padding: 8px 10px;
+}
 .hub-field select {
   background: #0d141c; color: var(--text); border: 1px solid var(--border);
   border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none; font-family: inherit;

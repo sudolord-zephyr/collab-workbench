@@ -95,6 +95,68 @@ export interface ServerSettingsResponse {
   ranges: Record<string, any>;
 }
 
+export interface CloudSsh {
+  host: string;
+  port: number;
+  user: string;
+  keyPath: string;
+  adminPort: number;
+}
+
+export interface CloudSyncConfig {
+  auto: boolean;
+  intervalMin: number;
+  conflictPolicy: 'newest' | 'local' | 'remote';
+}
+
+export interface CloudConfig {
+  publicBase: string;
+  ssh: CloudSsh;
+  adminCode: string;
+  hasAdminCode?: boolean;
+  sync: CloudSyncConfig;
+}
+
+export interface CloudSyncResult {
+  ok: boolean;
+  at?: number;
+  durationMs?: number;
+  error?: string;
+  code?: string;
+  blocked?: { deletes?: number; baseCount?: number; msg?: string } | null;
+  uploaded?: number;
+  downloaded?: number;
+  deletedLocal?: number;
+  deletedRemote?: number;
+  conflicts?: number;
+  restored?: number;
+  localRoot?: string;
+  remoteRoot?: string;
+  localFiles?: number;
+  remoteFiles?: number;
+}
+
+export interface CloudStatus {
+  running: boolean;
+  lastAttemptAt?: number;
+  lastSyncAt?: number;
+  lastResult?: CloudSyncResult | null;
+  logs?: string[];
+  directMode?: boolean;
+}
+
+export interface CloudResponse {
+  ok: boolean;
+  config: CloudConfig;
+  status: CloudStatus;
+}
+
+export interface CloudTestResponse {
+  ok: boolean;
+  remote?: { version?: string; root?: string; workspaces?: number; running?: number; archived?: number };
+  elapsedMs?: number;
+}
+
 export interface HubState {
   ok: boolean;
   version: string;
@@ -250,6 +312,18 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ code }) },
       30_000,
     ),
+  cloud: () => request<CloudResponse>('/cloud'),
+  saveCloud: (cloud: CloudConfig) =>
+    request<CloudResponse>('/cloud', { method: 'POST', body: JSON.stringify({ cloud }) }, 20_000),
+  testCloud: (cloud: CloudConfig) =>
+    request<CloudTestResponse>('/cloud/test', { method: 'POST', body: JSON.stringify({ cloud }) }, 45_000),
+  syncCloud: (force: boolean) =>
+    request<{ ok: boolean; started: boolean; status: CloudStatus }>(
+      '/cloud/sync',
+      { method: 'POST', body: JSON.stringify({ force }) },
+      20_000,
+    ),
+  cloudStatus: () => request<CloudResponse>('/cloud/status', {}, 10_000),
 };
 
 export function fmtBytes(n: number): string {

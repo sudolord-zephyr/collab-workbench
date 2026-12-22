@@ -1,0 +1,18 @@
+[Unit]
+Description=Collab Workbench Hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wb
+Group=wb
+WorkingDirectory=/opt/collab-workbench/app
+ExecStart=/usr/bin/node server/control/supervisor.js --control-port 8080 --root /opt/collab-workbench/workspaces --data /opt/collab-workbench/data --archive-dir /opt/collab-workbench/archive --no-open
+Restart=on-failure
+RestartSec=3
+Environment=NODE_ENV=production
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

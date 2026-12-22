@@ -928,7 +928,7 @@ export default function App() {
             aria-selected={page === 'server'}
             className={page === 'server' ? 'on' : ''}
             onClick={() => setPage('server')}
-          >配置服务器</button>
+          >设置</button>
         </nav>
         <div className="hub-top-info">
           <span className="hub-pill" title="工作台根目录">根目录 {state?.root}</span>

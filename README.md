@@ -1,6 +1,6 @@
 # 工作台 · Collab Workbench
 
-> 面向 3~8 人小团队的通用多人实时协作工作台：**代码 + 富文本文档**实时协同、共享运行输出、聊天/看板/计时/剪贴板、共享文件库、图形化 Git，以及 **只读访客模式**；管理页可配置服务器默认参数，只读目录文本也能在编辑器里只读查看。自托管、局域网/公网都可用，支持打包成 Windows 单文件 exe。
+> 面向 3~8 人小团队的通用多人实时协作工作台：**代码 + 富文本文档**实时协同、共享运行输出、聊天/看板/计时/剪贴板、共享文件库、图形化 Git，以及 **只读访客模式**；管理页「设置」可配置服务器与云同步，只读目录文本也能在编辑器里只读查看。自托管、局域网/公网/云服务器都可用，支持打包成 Windows 单文件 exe。
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
 
@@ -14,7 +14,9 @@
 - **富文本文档**：Tiptap + Yjs，像 Word 一样编辑标题/加粗/斜体/下划线/高亮/列表/任务清单/表格/图片/链接/对齐/代码块；支持 **导入 .docx**（浏览器端 mammoth）与 **导出 .docx**（服务端 html-to-docx）；正文以 Yjs 状态为权威，自动保存 HTML 快照。
 - **访客模式（只读旁观）**：独立访客链接 `/guest` → 访客填称呼/来意申请 → 管理员在 exe 管理页「访客」弹窗通过 → 只读查看（编辑器/文档/运行/聊天/看板/计时/剪贴板/共享文件）；不进成员在线列表；手动撤销才失效。
 - **只读目录文本**：`materials/`（材料）与 `paper/`（旧论文）中的文本文件，在左侧文件树点击后进入编辑器**只读打开**（不参与协同写、不可编辑、无运行按钮）；PDF/图片等二进制仍下载。
-- **配置服务器（管理页）**：服务器信息（版本/端口/目录/局域网地址/cloudflared/工作台数量）、全局默认参数（运行权限、运行超时/并发/输出上限、Token 有效期、上传上限/分片、回收站与审计保留、Git 开关）、修改管理口令；默认参数保存到 `数据/control/settings.json`，对新建/重启的工作台生效。
+- **设置（管理页）**：v2.2.0 起原名「配置服务器」更名「设置」，包含云服务器与同步、服务器信息（版本/端口/目录/局域网地址/cloudflared/工作台数量）、全局默认参数（运行权限、运行超时/并发/输出上限、Token 有效期、上传上限/分片、回收站与审计保留、Git 开关）、修改管理口令。
+- **云服务器直连公网**：在云端「设置 → 本机公网地址」填 `http://公网IP` 后，公网模式的工作台直接使用 `http://公网IP:端口`（不启动 cloudflared，避开快速隧道 429）；邀请/访客/管理页链接自动使用该地址；管理页仍只监听 `127.0.0.1`，经 SSH 隧道访问；`MW_TRUST_PROXY=0` 防伪造来源 IP。
+- **内置 SSH 双向同步**：本机 ↔ 云服务器工作区三方合并；手动「立即同步」+ 定时自动同步；两边都改同一文件保留 `.conflict-<local|remote>-<时间>` 副本；删除传播带保护阈值；排除 `runtime/`、回收站、日志/密钥、`node_modules` 等；中文文件名安全；无需 scp/rsync，不暴露云端管理页到公网。
 - **共享运行**：服务端真实执行 `code/*.py` / `*.m`，输出实时广播；支持运行策略（仅队长/全员）、超时与输出上限、并发控制。
 - **团队协作**：IM 聊天（代码块）、任务看板、同步倒计时、共享剪贴板、成员管理（队长/队员）。
 - **共享文件库**：网页分区上传/断点续传/下载/重命名/回收站，以及局域网 SMB 访问说明。
@@ -31,7 +33,7 @@
 | 前端 | React 18 + Vite 5 + TypeScript + Monaco Editor + Tiptap + mammoth |
 | 文档导出 | `html-to-docx` + `sanitize-html` |
 | 打包 | `@yao-pkg/pkg`（Node 24 运行时，Windows x64 单文件） |
-| 测试 | 7 套端到端脚本（Node ESM + `ws` + Yjs，433 项断言） |
+| 测试 | 8 套端到端脚本（Node ESM + `ws` + Yjs，473 项断言） |
 
 ## 快速开始（源码运行）
 
@@ -87,7 +89,7 @@ npm start
 
 ## Windows 单文件 exe
 
-仓库的 GitHub Releases 提供 v2.1.1 的 Windows 单文件版 `collab-workbench-v2.1.1-win-x64.exe`（即 `工作台.exe`，内置 Node 24 运行时、服务端、前端与 cloudflared，约 164 MB；下载后可自行改名）：
+仓库的 GitHub Releases 提供 v2.2.0 的 Windows 单文件版 `collab-workbench-v2.2.0-win-x64.exe`（即 `工作台.exe`，内置 Node 24 运行时、服务端、前端与 cloudflared，约 164 MB；下载后可自行改名）：
 
 - 下载地址：[Releases](https://github.com/sudolord-zephyr/collab-workbench/releases)
 - 中文使用说明附件：`USAGE.zh-CN.md`（仓库内也有 [使用说明.md](使用说明.md)）
@@ -112,6 +114,15 @@ npm run build:exe          # 产物：dist\工作台.exe
 ```
 
 更多说明见 [docs/单文件EXE打包与使用.md](docs/单文件EXE打包与使用.md)。
+
+## 云服务器部署与双向同步
+
+如果不想依赖 Cloudflare 快速隧道（避免 429 限流），可以把整个管家部署到自己的 Linux 云服务器：
+
+- 云端：Node 24 + systemd 运行工作台管家；管理页仍只监听云端 `127.0.0.1:8080`，本机用 SSH 隧道访问；安全组只放行 SSH 与工作台端口段（18000+）。
+- 公网直连：云端「设置 → 本机公网地址」填 `http://公网IP`，公网模式工作台即为 `http://IP:端口`。
+- 双向同步：本机「设置 → 云服务器与同步」填 SSH 主机/用户/私钥与云端管理口令；手动/自动同步工作区；云端主用、本地备份；冲突保留副本；删除保护。
+- 资料：[docs/云服务器部署与同步.md](docs/云服务器部署与同步.md)、`deploy/install-ubuntu.sh`、`deploy/workbench.service`。
 
 ## 多工作台管家与工作台目录
 
@@ -151,7 +162,7 @@ exe 模式启动的是「管家」，管理页可创建多个工作台。单个�
 
 完整清单见 `server/config.js` 与接口契约。
 
-> exe / 管家模式下，以上运行默认参数也可以在管理页「**配置服务器**」中直接设置（写入 `数据/control/settings.json`，对新建/重启的工作台生效）；管理口令亦可在该页修改。工作台页面右上角不再有「工作台列表」按钮，回管理页请直接打开管理页地址。
+> exe / 管家模式下，以上运行默认参数可以在管理页「**设置**」中直接设置（写入 `数据/control/settings.json`，对新建/重启的工作台生效）；管理口令、云服务器与同步也在「设置」中配置。工作台页面右上角不再有「工作台列表」按钮，回管理页请直接打开管理页地址。
 
 ## 测试
 
@@ -163,7 +174,8 @@ node tests/e2e-migrate.mjs     # 11 项：旧数据迁移
 node tests/e2e-hardening.mjs   # 24 项：可靠性/降级
 node tests/e2e-workbench.mjs   # 39 项：多级目录/文档/docx/只读目录文本
 node tests/e2e-guest.mjs       # 100 项：访客只读旁观
-node tests/e2e-settings.mjs    # 25 项：配置服务器/全局默认参数/管理口令
+node tests/e2e-settings.mjs    # 25 项：设置/全局默认参数/管理口令
+node tests/e2e-cloud.mjs       # 40 项：云服务器直连/公网地址/SSH 双向同步（本地直连模拟）
 ```
 
 测试会自动启动临时实例并使用 `%TEMP%` 下的独立数据目录，不会写入真实 `workspace/`；结束后清理。需要本机有 Python（运行用例）与 Git（版本页用例）。
@@ -185,10 +197,11 @@ node tests/e2e-settings.mjs    # 25 项：配置服务器/全局默认参数/管
 │  ├─ share.js upload.js trash.js  共享文件/分片上传/回收站
 │  ├─ runner.js            脚本执行
 │  ├─ git.js               图形化 Git
-│  └─ control/             管家（多工作台、隧道、管理页 API、settings.js 全局默认参数）
+│  └─ control/             管家（多工作台、隧道、管理页 API、settings.js 全局默认参数、cloud-store/sync-* 云同步）
 ├─ web/                    前端（Vite + React + TypeScript）
 │  ├─ src/                 主界面（Editor/RichDoc/Docs/...）+ 管理页 admin/
 │  └─ dist/                构建产物（不提交）
+├─ deploy/                 systemd 服务与 Ubuntu/Debian 基础部署脚本
 ├─ tools/                  打包（pkg/图标）、公网脚本、Windows 启动器
 ├─ tests/                  端到端测试脚本
 ├─ docs/                   使用说明、公网/多工作台/接口契约、设计与验收文档
