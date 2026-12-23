@@ -162,7 +162,7 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
       me: { nick: user.name, color: user.color, role: user.role },
       ...(user.guest ? { runs: typeof runner.recent === 'function' ? runner.recent() : [] } : {}),
       server: {
-        version: config.VERSION,
+        version: config.VERSION, workspaceName: process.env.MW_WORKSPACE_NAME || '',
         mode: config.MODE,
         clientIP: ip,
         serverTime: Date.now(),
@@ -172,7 +172,7 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
       },
     });
     send(ws, 'hello', {
-      version: config.VERSION,
+      version: config.VERSION, workspaceName: process.env.MW_WORKSPACE_NAME || '',
       mode: config.MODE,
       serverTime: Date.now(),
       clientIP: ip,

@@ -1146,6 +1146,7 @@ export default function Git() {
                 disabled={tagSaving}
                 onChange={(e) => { setTagName(e.target.value); if (tagErr) setTagErr(''); }}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
                   if (e.key === 'Enter') { e.preventDefault(); saveTag(); }
                   if (e.key === 'Escape') setTagTarget(null);
                 }}

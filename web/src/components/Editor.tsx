@@ -3,6 +3,7 @@ import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { MonacoBinding } from 'y-monaco';
 import { ensureMonacoEnv } from '../lib/monacoSetup';
 import { CollabConn, type CollabStatus } from '../lib/yroom';
+import { Icon } from './Icon';
 import { biz } from '../lib/ws';
 import { langOf } from '../lib/util';
 import { apiOr } from '../lib/session';
@@ -10,11 +11,26 @@ import type { UserLite } from '../App';
 
 // Monaco worker / 语言包在编辑器 chunk 载入时初始化（不再进首屏）
 ensureMonacoEnv();
+monaco.editor.defineTheme('workbench', {
+  base: 'vs-dark', inherit: true,
+  rules: [
+    { token: 'comment', foreground: '899AB5' }, { token: 'keyword', foreground: 'CBA0F8' },
+    { token: 'string', foreground: 'A8DFA2' }, { token: 'number', foreground: 'FFBD89' },
+  ],
+  colors: {
+    'editor.background': '#0c0e20', 'editor.foreground': '#e4e7ff',
+    'editorCursor.foreground': '#72fff4', 'editor.selectionBackground': '#6346b880',
+    'editorLineNumber.activeForeground': '#82f9ff', 'editorIndentGuide.background1': '#222944',
+    'editor.lineHighlightBackground': '#1b2042', 'editorLineNumber.foreground': '#7887b1',
+  },
+});
 
 interface Props {
   rel: string;
+  positions: Map<string, monaco.editor.ICodeEditorViewState>;
   user: UserLite;
-  onGoRun: () => void;
+  onGoRun: (id: string) => void;
+  onPending: (rel: string, pending: boolean) => void;
   readOnly?: boolean;
   /** 只读文本文件（materials/paper）：直接按只读文件加载，不接协同房间 */
   plainReadOnly?: boolean;
@@ -38,7 +54,7 @@ function syncView(st: CollabStatus): { cls: string; text: string; title: string 
 }
 
 /** 协同代码/论文编辑器（Monaco + Yjs 房间） */
-export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: Props) {
+export default function Editor({ rel, positions, user, onGoRun, onPending, readOnly, plainReadOnly }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const connRef = useRef<CollabConn | null>(null);
@@ -59,8 +75,9 @@ export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: 
     setLoadErr('');
 
     const editor = monaco.editor.create(host, {
+      model: null,
       language: langOf(rel),
-      theme: 'vs-dark',
+      theme: 'workbench', lineHeight: 22, padding: { top: 12 },
       automaticLayout: true,
       fontSize: 14,
       minimap: { enabled: false },
@@ -77,6 +94,8 @@ export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: 
     const model = monaco.editor.createModel('', langOf(rel), uri);
     editor.setModel(model);
     modelRef.current = model;
+    const saved = positions.get(rel);
+    const restore = () => { if (saved) editor.restoreViewState(saved); };
 
     let conn: CollabConn | null = null;
     if (plainReadOnly) {
@@ -87,7 +106,7 @@ export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: 
           '/api/file?rel=' + encodeURIComponent(rel), { timeoutMs: 15000 },
         );
         if (!alive) return;
-        if (r.ok && r.data && r.data.ok) model.setValue(String(r.data.content == null ? '' : r.data.content));
+        if (r.ok && r.data && r.data.ok) { model.setValue(String(r.data.content ?? '')); restore(); }
         else setLoadErr(r.ok ? '读取失败' : (r.msg || '读取失败'));
       })();
     } else {
@@ -95,7 +114,17 @@ export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: 
       connRef.current = conn;
       // 同步状态：不阻塞编辑，断线时继续本地可编辑，重连后自动合并
       conn.onStatus = (st) => { if (alive) setSync(st); };
-      conn.onSynced = () => { if (alive) setSync('open'); };
+      let initial = true;
+      conn.onSynced = () => {
+        if (!alive) return;
+        if (initial) restore();
+        initial = false;
+        setSync('open');
+        onPending(rel, false);
+      };
+      conn.ydoc.on('update', (_data, origin) => {
+        if (alive && origin !== 'remote' && !conn?.synced) onPending(rel, true);
+      });
       try {
         bindingRef.current = new MonacoBinding(conn.ydoc.getText('code'), model, new Set([editor]), conn.awareness);
       } catch (e) {
@@ -106,18 +135,21 @@ export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: 
 
     return () => {
       alive = false;
+      const state = editor.saveViewState();
+      if (state) positions.set(rel, state);
       if (conn) {
         conn.onStatus = undefined;
         conn.onSynced = undefined;
         try { bindingRef.current?.destroy(); } catch { /* noop */ }
         conn.destroy();
       }
+      onPending(rel, false);
       model.dispose();
       editor.dispose();
       editorRef.current = null;
       modelRef.current = null;
     };
-  }, [rel, user, readOnly, plainReadOnly]);
+  }, [rel, user, readOnly, plainReadOnly, onPending, positions]);
 
   const canRun = /^code\/.+\.(py|m)$/.test(rel);
   const sv = syncView(sync);
@@ -131,15 +163,12 @@ export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: 
     if (policyBlocked) return;
     // 契约 §11.3：客户端生成 id，服务端在 run:start/run:end 中回传同一个 id
     const id = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    biz.send('run:exec', { id, rel });
-    onGoRun();
+    if (biz.send('run:exec', { id, rel })) onGoRun(id);
   };
 
   return (
     <div className="ed-wrap">
       <div className="ed-bar">
-        <span className="ed-name">{rel}</span>
-        <span className="dim small">{langOf(rel)}</span>
         {plainReadOnly ? (
           <span className="sync-tag" title="只读文件（来自只读目录），不会保存修改">
             <span className="dot" />只读
@@ -151,26 +180,20 @@ export default function Editor({ rel, user, onGoRun, readOnly, plainReadOnly }: 
           </span>
         )}
         <div className="spacer" />
-        {readOnly && (
-          <span className="run-lock" title={plainReadOnly ? '只读目录文件' : '访客只读'}>
-            {plainReadOnly ? '🔒 只读文件' : '👁 访客只读'}
-          </span>
+        {readOnly && !plainReadOnly && (
+          <span className="run-lock" title="访客只读">只读</span>
         )}
         {!readOnly && canRun && policyBlocked && (
           <span className="run-lock" title={blockedTip}>🔒 {blockedTip}</span>
         )}
         {!readOnly && canRun && (
           <button
-            className="small-btn"
+            className="small-btn wb-play"
             onClick={run}
-            disabled={policyBlocked}
+            disabled={policyBlocked || !s.connected || sync !== 'open'}
             title={policyBlocked ? blockedTip : '运行当前脚本（全队可见输出）'}
-          >▶ 运行</button>
+          ><Icon name="run" size={14}/>运行</button>
         )}
-        <span
-          className={`dot ${biz.state.connected ? 'ok' : biz.state.connecting ? 'pending' : ''}`}
-          title={biz.state.connected ? `消息通道已连接${biz.state.rtt ? `（${biz.state.rtt}ms）` : ''}` : '消息通道连接中'}
-        />
       </div>
       {loadErr && (
         <div className="mw-banner err inline" role="alert">

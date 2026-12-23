@@ -1,6 +1,6 @@
 {
   "name": "collab-workbench",
-  "version": "2.2.0",
+  "version": "2.4.1",
   "private": true,
   "description": "工作台 · 通用多人实时协作工作台（代码 + 富文本文档，公网/局域网）",
   "scripts": {

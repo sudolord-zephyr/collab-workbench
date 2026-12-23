@@ -1,3 +1,6 @@
+import { Orbit } from './Orbit';
+import { MotionSwitch } from './MotionSwitch';
+import { Mark } from './Icon';
 /**
  * GuestApply.tsx —— 访客入口（/guest）：申请、等待审批、进入只读模式
  *
@@ -214,8 +217,9 @@ export default function GuestApply({ notice, onEnter }: Props) {
 
   return (
     <div className="login-wrap guest-wrap">
+      <Orbit/><MotionSwitch/>
       <div className="login-card guest-card">
-        <h1>工作台</h1>
+        <h1><Mark/>工作台</h1>
         <p className="dim">访客申请 · 只读旁观</p>
 
         {noteText && <p className="guest-notice">{noteText}</p>}
@@ -250,7 +254,7 @@ export default function GuestApply({ notice, onEnter }: Props) {
               autoComplete="name"
               autoFocus
               onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit(); }}
             />
             <label>来意（选填，≤200 字）</label>
             <textarea

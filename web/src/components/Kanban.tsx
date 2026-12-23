@@ -40,7 +40,7 @@ export default function Kanban({ readOnly }: { readOnly?: boolean }) {
       ) : (
         <div className="kanban-add">
           <input value={title} placeholder="任务内容（谁负责什么）" onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && add()} />
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && add()} />
           <input className="tag" value={tag} placeholder="标签（可选）" onChange={(e) => setTag(e.target.value)} />
           <select value={owner} onChange={(e) => setOwner(e.target.value)}>
             <option value="">指派…</option>

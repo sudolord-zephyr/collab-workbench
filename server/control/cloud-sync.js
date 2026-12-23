@@ -354,7 +354,14 @@ function createCloudSync({ hub, dataDir }) {
     return { ok: true, remote: res, elapsedMs: Date.now() - started };
   }
 
-  async function performSync(cfg, { force = false, auto = false } = {}) {
+  // 审核只存于当前管家进程。轮询只返回摘要，打开确认框后才读取文件列表。
+  let pendingReview = null;
+  function getReview(id) {
+    if (!pendingReview || pendingReview.id !== id) return null;
+    return { id, files: pendingReview.files };
+  }
+
+  async function performSync(cfg, { review = null, auto = false } = {}) {
     const localRoot = path.resolve(hub.root);
     const started = Date.now();
     return withRemote(cfg, async ({ baseUrl, cookie }) => {
@@ -371,18 +378,32 @@ function createCloudSync({ hub, dataDir }) {
       if (baseInfo.stale) log('检测到云服务器/目录变化，忽略旧同步基线，本次按首次同步合并（两边都不同的文件会保留冲突副本）');
       const plan = planSync({
         local: localFiles, remote: remoteFiles, base: baseInfo.files,
-        policy: cfg.sync.conflictPolicy || 'newest', force, stamp: syncScope.stamp(),
+        policy: cfg.sync.conflictPolicy || 'newest', stamp: syncScope.stamp(),
       });
-      if (plan.blocked) {
-        const err = new Error(plan.blocked.msg);
-        err.code = 'delete_guard';
-        err.details = plan.blocked;
-        throw err;
-      }
-      log(`清单：本地 ${localFiles.length} 个，云端 ${remoteFiles.length} 个；计划 上传 ${plan.stats.uploads}、下载 ${plan.stats.downloads}、删本地 ${plan.stats.deletesLocal}、删云端 ${plan.stats.deletesRemote}、冲突 ${plan.stats.conflicts}${plan.stats.restored ? `、恢复 ${plan.stats.restored}` : ''}`);
-
       const lm = mapByPath(localFiles);
       const rm = mapByPath(remoteFiles);
+      if (plan.blocked || review) {
+        // 即使重试时数量降至阈值以内，也不能把确认套用到变化后的清单。
+        const files = plan.ops.filter(op => op.type === 'delete-local' || op.type === 'delete-remote')
+          .map(op => ({ side: op.type === 'delete-local' ? 'local' : 'remote', path: op.path }))
+          .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+        const signature = JSON.stringify([remoteKey(cfg), cfg.ssh.adminPort, localRoot, remoteRoot,
+          files.map(f => [f.side, f.path, (f.side === 'local' ? lm : rm).get(f.path).sha256])]);
+        if (!review || review.signature !== signature) {
+          const err = new Error(review ? '待删除文件或同步目标已变化，本次未执行，请重新核对。' : plan.blocked.msg);
+          err.code = 'plan_changed';
+          if (plan.blocked) {
+            const id = crypto.randomUUID();
+            pendingReview = { id, signature, files };
+            err.code = 'delete_guard';
+            err.details = { ...plan.blocked, reviewId: id,
+              local: plan.stats.deletesLocal, remote: plan.stats.deletesRemote };
+          }
+          throw err;
+        }
+      }
+      log(`清单：本地 ${localFiles.length} 个，云端 ${remoteFiles.length} 个。上传 ${plan.stats.uploads}、下载 ${plan.stats.downloads}、删本地 ${plan.stats.deletesLocal}、删云端 ${plan.stats.deletesRemote}、冲突 ${plan.stats.conflicts}、恢复 ${plan.stats.restored}`);
+
       const localAbs = (rel) => path.join(localRoot, ...rel.split('/'));
       const enc = (rel) => `/api/admin/sync/file?path=${encodeURIComponent(rel)}`;
       let uploaded = 0, downloaded = 0, deletedLocal = 0, deletedRemote = 0, conflictsDone = 0;
@@ -496,19 +517,26 @@ function createCloudSync({ hub, dataDir }) {
     });
   }
 
-  function startSync({ force = false, config = null, auto = false } = {}) {
+  function startSync({ force = false, reviewId, config = null, auto = false } = {}) {
     if (running) { const e = new Error('同步正在进行中，请稍候'); e.code = 'sync_busy'; throw e; }
+    if (force && (auto || config || !pendingReview || pendingReview.id !== reviewId)) {
+      const e = new Error('本次确认已过期，请重新同步并核对删除范围');
+      e.code = 'review_expired';
+      throw e;
+    }
+    const review = force ? pendingReview : null;
     if (config && typeof config === 'object') {
       try { hub.updateCloudConfig(config); } catch (e) { throw new Error(e.message || '云服务器配置无效'); }
     }
     const cfg = hub.getCloudConfig();
     requireSyncConfig(cfg);
+    pendingReview = null;
     running = true;
     lastAttemptAt = Date.now();
     lastResult = null;
     const p = (async () => {
       try {
-        const r = await performSync(cfg, { force, auto });
+        const r = await performSync(cfg, { review, auto });
         lastResult = { ok: true, ...r };
       } catch (e) {
         lastResult = {
@@ -556,7 +584,7 @@ function createCloudSync({ hub, dataDir }) {
     if (timer) { clearInterval(timer); timer = null; }
   }
 
-  return { testConnection, startSync, getStatus, stop, _performSyncForTest: performSync };
+  return { testConnection, startSync, getStatus, getReview, stop, _performSyncForTest: performSync };
 }
 
 module.exports = { createCloudSync };

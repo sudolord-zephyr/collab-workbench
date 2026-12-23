@@ -77,7 +77,7 @@ export default function Members() {
             placeholder="输入新队员昵称后回车"
             maxLength={20}
             onChange={(e) => setAddName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) add(); }}
           />
           <button className="primary" onClick={add} disabled={!addName.trim()}>添加队员</button>
         </div>

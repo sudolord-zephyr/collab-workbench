@@ -185,6 +185,16 @@ export default function Docs({ user, readOnly }: Props) {
   /* ---------------- 打开文档后：全屏编辑器 ---------------- */
   if (open) {
     return (
+      <div className="wb-doc-layout">
+        <aside className="wb-doc-list">
+          <b>项目文档</b>
+          {docs.map(doc => <button key={doc.id} className={doc.id === open.id ? 'on' : ''}
+            title={doc.title} onClick={() => {
+              if (doc.id !== open.id) setOpen({ id: doc.id, title: doc.title });
+            }}>{doc.title}</button>)}
+          <button onClick={() => { setOpen(null); void load(); }}>全部文档</button>
+        </aside>
+        <div className="wb-doc-body">
       <React.Suspense fallback={(
         <div className="mw-empty">
           <p className="dim">正在加载富文本编辑器…</p>
@@ -204,6 +214,8 @@ export default function Docs({ user, readOnly }: Props) {
           }}
         />
       </React.Suspense>
+        </div>
+      </div>
     );
   }
 
@@ -228,7 +240,7 @@ export default function Docs({ user, readOnly }: Props) {
             maxLength={80}
             placeholder="新文档标题"
             onChange={(e) => setNewTitle(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void create(); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void create(); }}
             aria-label="新文档标题"
           />
           <button type="button" className="primary" onClick={() => { void create(); }} disabled={!!busy}>＋ 新建文档</button>
@@ -320,6 +332,7 @@ export default function Docs({ user, readOnly }: Props) {
               maxLength={80}
               onChange={(e) => setRename({ ...rename, value: e.target.value })}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === 'Enter') void doRename();
                 if (e.key === 'Escape') setRename(null);
               }}

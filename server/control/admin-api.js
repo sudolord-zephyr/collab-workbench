@@ -284,11 +284,17 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
     }
   }));
 
+  router.get('/cloud/review/:id', requireAdmin, (req, res) => {
+    const review = cloudSync.getReview(req.params.id);
+    if (!review) return res.status(409).json({ ok: false, msg: '删除清单已变化，请刷新状态后重试' });
+    res.json({ ok: true, ...review });
+  });
+
   router.post('/cloud/sync', requireAdmin, ah(async (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const config = body.cloud && typeof body.cloud === 'object' ? body.cloud : null;
     try {
-      const r = cloudSync.startSync({ force: !!body.force, config });
+      const r = cloudSync.startSync({ force: !!body.force, reviewId: body.reviewId, config });
       res.json({ ok: true, ...r, status: cloudSync.getStatus() });
     } catch (e) {
       res.status(e && e.code === 'sync_busy' ? 409 : 400).json({ ok: false, msg: e.message || '无法启动同步', code: e && e.code ? e.code : '' });

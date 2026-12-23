@@ -5,10 +5,15 @@
  * 3) run:end.timedOut → 终端尾部明确提示「已超时终止」；
  * 4) 运行记录仍全队可见（队员可查看队长运行输出）。
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { biz, RunSession } from '../lib/ws';
 
-interface Props { onOpen: (rel: string) => void; readOnly?: boolean }
+interface Props {
+  onOpen: (rel: string, id: string) => void;
+  readOnly?: boolean;
+  history: boolean;
+  active: string;
+}
 
 function fmtMMSS(ms: number): string {
   if (ms <= 0) return '00:00';
@@ -18,11 +23,11 @@ function fmtMMSS(ms: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export default function Runner({ onOpen, readOnly }: Props) {
+export default function Runner({ onOpen, readOnly, history, active }: Props) {
   const [, force] = React.useReducer((x) => x + 1, 0);
   // 只订阅运行记录/策略：聊天、看板等事件不再触发终端重渲染
   useEffect(() => biz.subscribe(() => force(), ['runs', 'me']), []);
-  const [active, setActive] = useState<string | null>(null);
+
   const tailRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -89,19 +94,26 @@ export default function Runner({ onOpen, readOnly }: Props) {
         </div>
       )}
 
-      <div className="runner-head">
+      {history ? (
         <div className="runner-list">
-          {runs.length === 0 && <span className="dim small">还没有运行记录——在编辑器打开 code/*.py 或 *.m 后点「▶ 运行」。</span>}
-          {runs.map((r) => (
-            <button key={r.id} className={`run-item ${current?.id === r.id ? 'on' : ''}`} onClick={() => setActive(r.id)}>
-              <span className={`dot ${r.running ? 'ok' : ''}`} />
-              <span className="run-rel" onClick={(e) => { e.stopPropagation(); onOpen(r.rel); }}>{r.rel}</span>
-              {r.timedOut && <span className="run-tag warn">超时</span>}
-              {r.truncated && <span className="run-tag">截断</span>}
-              {!r.running && r.exitCode !== undefined && r.exitCode !== null && <span className="dim small">exit={r.exitCode}</span>}
+          {!runs.length && <div className="dim small">暂无记录。在代码区打开 Python 或 MATLAB 文件后点击「运行」。</div>}
+          {runs.map(r => (
+            <button key={r.id} className={'run-item' + (current?.id === r.id ? ' on' : '')}
+              onClick={() => onOpen(r.rel, r.id)} title={'打开 ' + r.rel}>
+              <span className={`dot ${r.running ? 'ok' : ''}`}/>
+              <span className="run-rel">{r.rel}</span>
+              <span className="spacer"/>
+              <span>{new Date(r.startedAt).toLocaleTimeString()}</span>
+              <span>{r.running ? '运行中' : r.timedOut ? '超时' : '退出码 ' + (r.exitCode ?? '—')}</span>
+              {r.truncated && <span>已截断</span>}
             </button>
           ))}
         </div>
+      ) : <>
+      <div className="runner-head">
+        {current && <button className="run-rel" title={'打开 ' + current.rel}
+          onClick={() => onOpen(current.rel, current.id)}>{current.rel}</button>}
+        {current && !current.running && <span className="dim small">退出码 {current.exitCode ?? '—'}</span>}
         <div className="spacer" />
         <span className={`run-policy ${onlyOwner ? 'owner' : ''}`} title="服务端运行的权限策略">
           {onlyOwner ? '仅队长可运行' : '所有人可运行'}
@@ -116,7 +128,7 @@ export default function Runner({ onOpen, readOnly }: Props) {
                 : <span className="run-countdown dim" title="服务端会按运行时长上限自动终止">超时将被自动终止</span>
             )}
             <span className="dim small">{current.lines.length} 行</span>
-            {!readOnly && (
+            {!readOnly && current.running && (
               <button
                 className="small-btn"
                 disabled={!current.running}
@@ -144,6 +156,7 @@ export default function Runner({ onOpen, readOnly }: Props) {
           <div className="term-note warn">输出超过单会话上限，后续内容已截断。</div>
         )}
       </div>
+      </>}
     </div>
   );
 }

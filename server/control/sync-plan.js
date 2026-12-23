@@ -138,7 +138,7 @@ function planSync({ local, remote, base, policy = 'newest', force = false, stamp
     blocked = {
       deletes: deleteCount,
       baseCount,
-      msg: `本次将删除 ${deleteCount} 个文件（上次同步记录 ${baseCount} 个），超过删除保护阈值；已中止，未改动任何文件。确认是正常删除后请点「强制同步」。`,
+      msg: `本次将删除 ${deleteCount} 个文件（上次同步记录 ${baseCount} 个），超过删除保护阈值；已中止，未改动任何文件。请核对本次删除范围。`,
     };
   }
 

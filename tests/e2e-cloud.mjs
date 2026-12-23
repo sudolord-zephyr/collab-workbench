@@ -323,11 +323,27 @@ async function main() {
     st = await waitSyncDone(LOCAL_PORT, lc, 20000);
     ok('删除过多时被保护拦截', st.lastResult?.ok === false && st.lastResult?.code === 'delete_guard'
       && exists(RROOT, 'sync-test/guard/f30.txt'), JSON.stringify(st.lastResult));
-    r = await req(LOCAL_PORT, '/api/admin/cloud/sync', { method: 'POST', cookie: lc, body: { force: true } });
+    const reviewId = st.lastResult?.blocked?.reviewId;
+    const review = await req(LOCAL_PORT, '/api/admin/cloud/review/' + reviewId, { cookie: lc });
+    ok('复核清单给出方向与文件名', review.json?.files?.length === 30 &&
+      review.json.files.every(f => f.side === 'remote' && f.path.startsWith('sync-test/guard/')));
+    const confirm = id => req(LOCAL_PORT, '/api/admin/cloud/sync', { method: 'POST', cookie: lc, body: { force: true, reviewId: id } });
+    ok('没有本次确认不能强制同步', (await confirm()).status === 400);
+    writeFile(LROOT, 'sync-test/guard/f30.txt', 'guard 30\n', oldTime);
+    await confirm(reviewId);
+    st = await waitSyncDone(LOCAL_PORT, lc, 20000);
+    ok('清单变化中止，未删除文件', st.lastResult?.blocked?.deletes === 29 && exists(RROOT, 'sync-test/guard/f1.txt'));
+    ok('已消费的确认不能重放', (await confirm(reviewId)).status === 400);
+    fs.rmSync(path.join(LROOT, 'sync-test/guard/f30.txt'));
+    await req(LOCAL_PORT, '/api/admin/cloud/sync', { method: 'POST', cookie: lc, body: {} });
+    st = await waitSyncDone(LOCAL_PORT, lc, 20000);
+    const currentId = st.lastResult?.blocked?.reviewId;
+    r = await confirm(currentId);
     st = await waitSyncDone(LOCAL_PORT, lc, 20000);
     ok('强制同步后删除云端 30 个文件', st.lastResult?.ok === true && st.lastResult?.deletedRemote === 30
       && !exists(RROOT, 'sync-test/guard/f30.txt'), JSON.stringify(st.lastResult));
 
+    ok('成功后清单失效', (await confirm(currentId)).status === 400);
     ok('日志包含同步摘要', (st.logs || []).some((l) => /同步完成/.test(l)));
   } finally {
     try { localSup && localSup.kill(); } catch { /* ignore */ }

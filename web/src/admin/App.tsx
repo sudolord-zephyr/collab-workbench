@@ -1,6 +1,9 @@
+import { Orbit } from '../components/Orbit';
+import { MotionSwitch } from '../components/MotionSwitch';
 import React from 'react';
 import { api, ApiError, fmtBytes, randomCode, statusText, GuestAdmin, HubState, Workspace, WsMode } from './api';
 import { copyText } from '../lib/util';
+import { Icon, Mark, Menu } from '../components/Icon';
 import ServerConfig from './ServerConfig';
 
 type ConfirmReq = {
@@ -21,10 +24,19 @@ type Modal =
   | ConfirmReq
   | null;
 
-function inviteText(ws: Workspace): string {
+// “进入”用本机地址。局域网成员和访客使用同一台主机，成员链接不带 /guest。
+function memberAddress(ws: Workspace): string {
+  if (ws.mode === 'public') return ws.publicUrl || '';
+  if (!ws.guestLink) return '';
+  try {
+    const url = new URL(ws.guestLink);
+    return url.hostname === '127.0.0.1' ? '' : url.origin + '/';
+  } catch { return ''; }
+}
+
+function inviteText(ws: Workspace, address: string): string {
   const lines = [`【工作台】${ws.name}`];
-  if (ws.publicUrl) lines.push(`公网地址：${ws.publicUrl}`);
-  else if (ws.localUrl) lines.push(`访问地址：${ws.localUrl}`);
+  lines.push(`访问地址：${address}`);
   lines.push(`登录口令：${ws.code}`);
   return lines.join('\n');
 }
@@ -130,9 +142,10 @@ function Login({ onLogin, notice }: { onLogin: (code: string) => Promise<void>; 
 
   return (
     <div className="hub-login">
+      <Orbit/><MotionSwitch/>
       <form className="hub-login-card" onSubmit={submit}>
-        <div className="hub-logo">工作台</div>
-        <div className="hub-sub">工作台管理 · 仅本机可访问</div>
+        <div className="hub-logo"><Mark/>工作台管理</div>
+        <div className="hub-sub">仅限本机访问</div>
         {notice && <div className="hub-warn" role="status">{notice}</div>}
         <label className="hub-field">
           <span>管理口令</span>
@@ -186,7 +199,7 @@ function CreateModal({
     if (!name.trim()) { setError('请输入工作台名称'); return; }
     setBusy(true);
     setError('');
-    setStep(mode === 'public' ? '正在创建目录并建立 Cloudflare 隧道（首次约 10~30 秒）…' : '正在创建目录并启动服务…');
+    setStep(mode === 'public' ? '正在创建目录并准备公网访问…' : '正在创建目录并启动服务…');
     try {
       const r = await api.create({ name: name.trim(), mode, code: code.trim(), competition });
       if (competition && materials.length) {
@@ -242,7 +255,7 @@ function CreateModal({
               onClick={() => setMode('public')}
             >
               <b>公网（推荐）</b>
-              <small>自动建立 Cloudflare 隧道，队友用任意网络访问 https 地址</small>
+              <small>使用已配置的公网地址，未配置时自动建立 Cloudflare 隧道</small>
             </button>
             <button
               type="button"
@@ -628,72 +641,55 @@ const WorkspaceCard = React.memo(function WorkspaceCard({
     title: nextMode === 'lan' ? '切换到局域网模式' : '切换到公网模式',
     body: nextMode === 'lan'
       ? <>切换后公网地址会失效，队友需要与本机处于同一局域网才能访问「{ws.name}」。确定切换吗？</>
-      : <>切换后会自动重建 Cloudflare 隧道，公网地址可能变化（首次约 10~30 秒）。确定切换吗？</>,
+      : <>切换后会启用公网访问，地址可能变化。确定切换吗？</>,
     confirmText: '确认切换',
     onConfirm: () => { onAction(ws.id, '切换模式', () => api.setMode(ws.id, nextMode)); },
   });
 
+  const address = memberAddress(ws);
+  const changing = ws.status === 'starting' || ws.status === 'stopping';
   return (
-    <div className={`hub-card ${ws.status}`}>
-      <div className="hub-card-head">
-        <div className="hub-card-name" title={ws.dir}>{ws.name}</div>
-        <span className={`hub-status ${ws.status}`}>
-          <span className="dot" />{statusText(ws.status)}
-        </span>
+    <article className={`hub-card ${ws.status}`}>
+      <div className="hub-identity">
+        <span className="hub-symbol"><Icon name={ws.kind === 'competition' ? 'folder' : 'code'} size={21}/></span>
+        <div>
+          <b className="hub-card-name" title={ws.dir}>{ws.name}</b>
+          <div className="hub-hint">{ws.kind === 'competition' && '材料 · '}{ws.migrated && '旧数据迁移 · '}
+            {running && ws.port ? `端口 ${ws.port}` : changing ? '请稍候' : '启动后可访问'}</div>
+        </div>
       </div>
-      <div className="hub-card-meta">
-        <span className={`hub-mode-badge ${ws.mode}`}>{ws.mode === 'public' ? '🌐 公网' : '🏠 局域网'}</span>
-        {ws.kind === 'competition' && <span className="hub-mode-badge" title="材料型工作台">📁 材料</span>}
-        {ws.port && <span className="hub-pill">端口 {ws.port}</span>}
-        {ws.migrated && <span className="hub-pill">旧数据迁移</span>}
+      <span className={`hub-status ${ws.status}`}><span className="dot"/>{statusText(ws.status)}</span>
+      <div className="hub-access">
+        <span><Icon name={ws.mode === 'public' ? 'globe' : 'screen'}/> {ws.mode === 'public' ? '公网' : '局域网'}</span>
+        {running && (address ? <button className="hub-url" title={'点击复制 ' + address}
+          onClick={() => copy(address, '地址已复制')}>{address}</button> : <small>{ws.mode === 'lan' ? '未检测到局域网地址' : '等待公网地址…'}</small>)}
       </div>
-
-      {ws.error && <div className="hub-card-error">{ws.error}</div>}
-      {ws.warning && !ws.error && <div className="hub-hint">{ws.warning}</div>}
-
-      <div className="hub-card-url">
-        {ws.publicUrl ? (
-          <button className="hub-url" title="点击复制公网地址" onClick={() => copy(ws.publicUrl, '公网地址已复制')}>
-            {ws.publicUrl}
-          </button>
-        ) : ws.mode === 'public' && running ? (
-          <span className="hub-url muted">公网地址获取中…</span>
-        ) : (
-          <span className="hub-url muted">{running ? ws.localUrl : '未运行'}</span>
-        )}
-      </div>
-
       <div className="hub-card-actions">
-        {running ? (
-          <>
-            <a className="hub-btn small primary" href={ws.localUrl} target="_blank" rel="noreferrer">进入</a>
-            <button className="hub-btn small" disabled={myBusy} onClick={askStop}>
-              {myBusy ? '处理中…' : '停止'}
-            </button>
-          </>
-        ) : (
-          <button className="hub-btn small primary" disabled={myBusy || ws.status === 'starting' || ws.status === 'stopping'}
-            onClick={() => onAction(ws.id, '启动', () => api.start(ws.id))}>
-            {myBusy ? '处理中…' : '启动'}
+        {running ? <>
+          <button className="hub-btn small guest-link" title="只读访客申请与链接" onClick={() => onModal({ type: 'guests', ws })}>
+            访客{ws.guestPending ? <span className="wb-count">{ws.guestPending}</span> : null}
+            {ws.guestOnline ? ` · ${ws.guestOnline} 在线` : ''}
           </button>
-        )}
-        <button className="hub-btn small" disabled={myBusy} onClick={askSwitchMode}>
-          {myBusy ? '处理中…' : (ws.mode === 'public' ? '切到局域网' : '切到公网')}
-        </button>
-        <button className="hub-btn small" title="复制邀请（地址+口令）" onClick={() => copy(inviteText(ws), '邀请信息已复制')}>邀请</button>
-        <button
-          className="hub-btn small"
-          title="访客申请、访客链接与只读旁观管理"
-          onClick={() => onModal({ type: 'guests', ws })}
-        >
-          访客{ws.guestPending ? `（${ws.guestPending}）` : ''}{ws.guestOnline ? `·在线${ws.guestOnline}` : ''}
-        </button>
-        <button className="hub-btn small" disabled={myBusy} onClick={() => onModal({ type: 'rename', ws })}>改名</button>
-        <button className="hub-btn small" disabled={myBusy} onClick={() => onModal({ type: 'logs', ws })}>日志</button>
-        <button className="hub-btn small danger" disabled={myBusy} onClick={() => onModal({ type: 'archive', ws })}>归档</button>
+          <button className="hub-btn small" disabled={myBusy || !address} title="复制成员邀请（地址和口令）"
+            onClick={() => copy(inviteText(ws, address), '成员邀请已复制，包含登录口令')}>邀请</button>
+          <a className="hub-btn small primary" href={ws.localUrl} target="_blank" rel="noreferrer">进入</a>
+        </> : <button className="hub-btn small primary" disabled={myBusy || changing}
+          onClick={() => onAction(ws.id, '启动', () => api.start(ws.id))}>{myBusy || changing ? '处理中…' : '启动'}</button>}
+        <Menu label={'管理 ' + ws.name} compact>
+          <button disabled={myBusy} onClick={() => onModal({ type: 'rename', ws })}><Icon name="doc"/>重命名</button>
+          <button disabled={myBusy} onClick={() => onModal({ type: 'logs', ws })}><Icon name="console"/>日志</button>
+          <button onClick={() => copy(ws.dir, '目录路径已复制')} title={ws.dir}><Icon name="folder"/>复制目录路径</button>
+          {!running && <button onClick={() => onModal({ type: 'guests', ws })}><Icon name="people"/>访客管理</button>}
+          <button disabled={myBusy || changing} onClick={askSwitchMode}><Icon name="globe"/>
+            {ws.mode === 'public' ? '切到局域网' : '切到公网'}</button>
+          {running && <button disabled={myBusy} onClick={askStop}><Icon name="minus"/>停止工作台</button>}
+          <button className="danger" disabled={myBusy || changing} onClick={() => onModal({ type: 'archive', ws })}>
+            <Icon name="folder"/>归档</button>
+        </Menu>
       </div>
-      <div className="hub-card-foot">目录：<code>{ws.dir}</code></div>
-    </div>
+      {ws.error && <div className="hub-card-error">{ws.error}</div>}
+      {ws.warning && !ws.error && <div className="hub-hint hub-notice">{ws.warning}</div>}
+    </article>
   );
 });
 WorkspaceCard.displayName = 'WorkspaceCard';
@@ -709,6 +705,8 @@ export default function App() {
   const [modal, setModal] = React.useState<Modal>(null);
   const [busy, setBusy] = React.useState('');
   const [toast, setToast] = React.useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [filter, setFilter] = React.useState('全部');
+  const [query, setQuery] = React.useState('');
   const [showArchived, setShowArchived] = React.useState(false);
   const [offline, setOffline] = React.useState(false);
   const [loginNotice, setLoginNotice] = React.useState('');
@@ -901,6 +899,8 @@ export default function App() {
   if (!authed) return <Login onLogin={onLogin} notice={loginNotice} />;
 
   const workspaces: Workspace[] = state?.workspaces || [];
+  const filtered = workspaces.filter(w => (filter === '全部' || statusText(w.status) === filter)
+    && w.name.toLowerCase().includes(query.trim().toLowerCase()));
   const archived: Workspace[] = state?.archived || [];
   const disk = state?.disk || { free: 0, total: 0 };
 
@@ -908,10 +908,10 @@ export default function App() {
     <div className={`hub-root${offline ? ' stale' : ''}`}>
       <header className="hub-top">
         <div className="hub-brand">
-          <span className="hub-brand-mark">MW</span>
+          <Mark/>
           <div>
-            <b>工作台</b>
-            <small>工作台管理 · v{state?.version || ''}</small>
+            <b>工作台管理</b>
+            <small>v{state?.version || ''}</small>
           </div>
         </div>
         <nav className="hub-nav" role="tablist" aria-label="管理页导航">
@@ -931,9 +931,10 @@ export default function App() {
           >设置</button>
         </nav>
         <div className="hub-top-info">
+          <MotionSwitch/>
           <span className="hub-pill" title="工作台根目录">根目录 {state?.root}</span>
           <span className="hub-pill" title="根目录剩余空间">剩余 {fmtBytes(disk.free)}</span>
-          <button className="hub-btn small" onClick={() => api.openFolder(undefined, 'root').catch(() => notify('err', '打开文件夹失败'))}>
+          <button data-open-root className="hub-btn small" onClick={() => api.openFolder(undefined, 'root').catch(() => notify('err', '打开文件夹失败'))}>
             打开根目录
           </button>
           <button className="hub-btn small" onClick={() => { refresh(); }}>刷新</button>
@@ -961,8 +962,9 @@ export default function App() {
           <ServerConfig notify={notify} />
         ) : (
           <>
-        <div className="hub-section-head">
-          <h2>工作台 <span className="hub-count">{workspaces.length}</span></h2>
+        <div className="hub-section-head orbit-hero">
+          <Orbit wide/>
+          <h2>我的工作台 <span className="hub-count">{workspaces.filter(w => w.status === 'running').length} 个运行中 · 共 {workspaces.length} 个</span></h2>
           <div className="hub-head-actions">
             <button
               className="hub-btn"
@@ -970,7 +972,7 @@ export default function App() {
               onClick={() => setModal({
                 type: 'confirm',
                 title: '纳管已有文件夹',
-                body: <>将扫描 <code>{state?.root}</code> 下所有含 <code>workspace.json</code> / <code>code.txt</code> 的文件夹并加入列表（不会移动或删除任何文件）。确定扫描吗？</>,
+                body: <>将扫描 <code>{state?.root}</code> 下同时包含 <code>workspace.json</code> 和 <code>workspace</code> 子目录的文件夹并加入列表（不会移动或删除任何文件）。确定扫描吗？</>,
                 confirmText: '开始扫描',
                 onConfirm: () => { adoptExisting(); },
               })}
@@ -983,14 +985,24 @@ export default function App() {
 
         {workspaces.length === 0 ? (
           <div className="hub-empty">
-            <div className="hub-empty-icon">🧮</div>
+            <Icon name="grid" size={36}/>
             <div>还没有工作台</div>
             <div className="hub-hint">新建后会在 <code>{state?.root}</code> 下生成同名文件夹，并启动独立服务。</div>
             <button className="hub-btn primary" onClick={() => setModal({ type: 'create' })}>新建第一个工作台</button>
           </div>
         ) : (
+          <>
+          <div className="hub-filters">
+            <div>{['全部','运行中','已停止'].map(label => (
+              <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>{label}</button>
+            ))}</div>
+            <input type="search" placeholder="搜索工作台" aria-label="搜索工作台" value={query}
+              onChange={e => setQuery(e.target.value)}/>
+          </div>
           <div className="hub-grid">
-            {workspaces.map((ws) => (
+            <div className="hub-columns"><span>工作台名称</span><span>状态</span><span>访问方式</span><span>操作</span></div>
+            {!filtered.length && <div className="hub-none">没有符合条件的工作台</div>}
+            {filtered.map((ws) => (
               <WorkspaceCard
                 key={ws.id}
                 ws={ws}
@@ -1001,6 +1013,7 @@ export default function App() {
               />
             ))}
           </div>
+          </>
         )}
 
         <div className="hub-section-head archived-head">

@@ -1,4 +1,8 @@
+import { ChatOrbit } from './components/ChatOrbit';
+import { MotionSwitch } from './components/MotionSwitch';
 import React, { useCallback, useEffect, useState } from 'react';
+import type { editor } from 'monaco-editor/esm/vs/editor/editor.api';
+import { Icon, Mark, Menu, type Glyph } from './components/Icon';
 import Login from './components/Login';
 import FileTree, { type DirNode, type FileMeta, type TreeGroup } from './components/FileTree';
 import Runner from './components/Runner';
@@ -38,20 +42,24 @@ export interface UserLite {
 }
 export type View = 'editor' | 'docs' | 'git' | 'run' | 'chat' | 'kanban' | 'timer' | 'paste' | 'share' | 'network' | 'members' | 'audit';
 
-const NAV: { key: View; label: string }[] = [
-  { key: 'editor', label: '编辑器' },
-  { key: 'docs', label: '文档' },
-  { key: 'git', label: '版本' },
-  { key: 'run', label: '运行' },
-  { key: 'chat', label: '聊天' },
-  { key: 'kanban', label: '看板' },
-  { key: 'timer', label: '计时' },
-  { key: 'paste', label: '剪贴板' },
-  { key: 'share', label: '共享文件' },
-  { key: 'network', label: '接入' },
-  { key: 'members', label: '队员' },
-  { key: 'audit', label: '审计' },
-];
+const primary = [
+  ['editor', '代码', 'code'], ['docs', '文档', 'doc'], ['kanban', '看板', 'board'], ['share', '共享文件', 'folder'],
+] as const;
+const tools = [
+  ['git', '版本管理', 'git'], ['run', '运行记录', 'console'], ['timer', '计时', 'clock'],
+  ['paste', '剪贴板', 'doc'], ['network', '接入', 'globe'], ['members', '队员', 'people'], ['audit', '审计', 'lock'],
+] as const;
+
+function useNarrow(query: string) {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const media = matchMedia(query);
+    const update = () => setMatches(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
 
 const AUTH_FAIL = /口令|拒绝|过期|移出|会话|访客/;
 const GUEST_VIEWS = new Set<View>(['editor', 'docs', 'run', 'chat', 'kanban', 'timer', 'paste', 'share']);
@@ -66,7 +74,56 @@ export default function App() {
   const [tree, setTree] = useState<TreeGroup[]>([]);
   const [rel, setRel] = useState<string>('');
   const [loginMsg, setLoginMsg] = useState('');
-  const [sideOpen, setSideOpen] = useState(false);
+  const phone = useNarrow('(max-width: 760px)');
+  const overlayChat = useNarrow('(max-width: 970px)');
+  const compact = useNarrow('(max-width: 550px)');
+  const [sideOpen, setSideOpen] = useState(!phone);
+  const [chatOpen, setChatOpen] = useState(!overlayChat);
+  const [focus, setFocus] = useState(false);
+  const [tabs, setTabs] = useState<string[]>([]);
+  const [runView, setRunView] = useState<'output' | 'history' | 'closed'>('output');
+  const [runId, setRunId] = useState('');
+  const [large, setLarge] = useState(false);
+  const [docsLoaded, setDocsLoaded] = useState(false);
+  const activeTab = React.useRef<HTMLButtonElement>(null);
+  // 标签仅保存光标和滚动位置。离线有未发送改动时继续保留房间，直到恢复同步。
+  const positions = React.useRef(new Map<string, editor.ICodeEditorViewState>());
+  const pending = React.useRef(new Set<string>());
+  const trackPending = useCallback((path: string, waiting: boolean) => {
+    if (waiting) pending.current.add(path);
+    else if (pending.current.delete(path)) force();
+  }, []);
+  useEffect(() => { setSideOpen(!phone); }, [phone]);
+  useEffect(() => { setChatOpen(!overlayChat); }, [overlayChat]);
+  useEffect(() => {
+    if (!user) {
+      setTabs([]); setTree([]); setRel(''); setView('editor');
+      setRunView('output'); setRunId(''); setDocsLoaded(false);
+      setLarge(false); setFocus(false);
+      pending.current.clear();
+      positions.current.clear();
+    }
+  }, [user]);
+  useEffect(() => {
+    if (!rel) return;
+    setTabs(old => old.includes(rel) ? old : [...old, rel]);
+    if (view === 'editor') activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [rel, view]);
+  useEffect(() => {
+    function dismiss(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (overlayChat && chatOpen) setChatOpen(false);
+      else if (phone && sideOpen) setSideOpen(false);
+      else setFocus(false);
+    }
+    window.addEventListener('keydown', dismiss);
+    return () => window.removeEventListener('keydown', dismiss);
+  }, [phone, sideOpen, overlayChat, chatOpen]);
+  useEffect(() => {
+    if (!tabs.length) { positions.current.clear(); return; }
+    const open = new Set(tabs);
+    for (const key of positions.current.keys()) if (!open.has(key)) positions.current.delete(key);
+  }, [tabs]);
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [features, setFeatures] = useState<string[]>([]);
   const [gitTotal, setGitTotal] = useState(0);
@@ -388,6 +445,7 @@ export default function App() {
   }, []);
 
   const onLogout = async () => {
+    if (pending.current.size && !window.confirm('有文件尚未完成同步，退出可能丢失本地改动。仍要退出吗？')) return;
     if (isGuestPath()) {
       if (!window.confirm('退出访客模式？（不会影响你的成员登录）')) return;
       biz.disconnect();
@@ -400,7 +458,7 @@ export default function App() {
       setGuestNotice('已退出访客模式。');
       return;
     }
-    if (!window.confirm('确认退出登录？编辑中的内容会自动保存。')) return;
+    if (!pending.current.size && !window.confirm('确认退出登录？')) return;
     biz.disconnect();
     await logout();
     setUser(null);
@@ -441,12 +499,42 @@ export default function App() {
 
   const s = biz.state;
   const isOwner = s.me?.role === 'owner';
-  const visibleNav = guestMode
-    ? NAV.filter((n) => GUEST_VIEWS.has(n.key))
-    : NAV.filter((n) => n.key !== 'audit' || (isOwner && auditEnabled));
-  const selFile = findFile(tree, rel);
-  // code/ 可写；paper/materials 为只读目录（文本文件在编辑器里只读打开）
-  const fileReadOnly = !!rel && !rel.startsWith('code/');
+  const main = primary.slice(0, compact ? 2 : phone ? 3 : 4);
+  const secondary = [...primary.slice(main.length), ...tools].filter(([key]) => guestMode
+    ? GUEST_VIEWS.has(key) : key !== 'audit' || (isOwner && auditEnabled));
+  const title = s.server?.workspaceName || '工作台';
+  const paths = rel && !tabs.includes(rel) ? [...tabs, rel] : tabs;
+  const showTree = view === 'editor' && sideOpen && !focus;
+  const showChat = chatOpen && !focus;
+  const closeTab = (path: string) => {
+    if (pending.current.has(path) && !window.confirm('当前文件尚未完成同步，关闭可能丢失本地改动。仍要关闭吗？')) return;
+    const next = paths.filter(p => p !== path);
+    setTabs(next);
+    positions.current.delete(path);
+    if (path === rel) setRel(next[Math.max(0, paths.indexOf(path) - 1)] || '');
+  };
+  const choose = (key: View) => {
+    if (key === 'run') { setRunView('history'); setFocus(false); }
+    if (key === 'docs') setDocsLoaded(true);
+    setView(key === 'run' ? 'editor' : key);
+    if (phone) setSideOpen(false);
+    if (overlayChat) setChatOpen(false);
+  };
+  const openFile = (path: string) => {
+    setRel(path);
+    choose('editor');
+  };
+  const showFiles = () => {
+    setFocus(false); setSideOpen(true);
+    if (overlayChat) setChatOpen(false);
+  };
+  const navButton = ([key, label, glyph]: readonly [View, string, Glyph]) => (
+    <button key={key} className={view === key ? 'selected' : ''} onClick={() => choose(key)}
+      aria-current={view === key ? 'page' : undefined}>
+      <Icon name={glyph}/>{label}
+      {key === 'git' && gitTotal > 0 && <span className="wb-count">{gitTotal}</span>}
+    </button>
+  );
   // 顶栏徽标语义：仅展示“当前活跃连接”的在线成员（历史登录成员不再混入）
   const onlineNames = s.users.filter((u) => u.online).map((u) => u.name);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -470,120 +558,139 @@ export default function App() {
   }
 
   return (
-    <div className="mw-root">
-      <div className="mw-topwrap">
-        <header className="mw-top">
-          <button
-            className="mw-burger"
-            title="工作区文件"
-            aria-label="工作区文件"
-            onClick={() => setSideOpen((v) => !v)}
-          >
-            ☰
+    <div className="wb" data-focus={focus} data-view={view}>
+      <header className="wb-top">
+        <div className="wb-brand" title={title}><Mark/><b>{title}</b></div>
+        <nav aria-label="主要功能">
+          {main.map(navButton)}
+          <Menu label={secondary.find(([k]) => k === view)?.[1] || '更多'} selected={secondary.some(([k]) => k === view)}>
+            {secondary.map(navButton)}
+            {phone && <MotionSwitch compact/>}
+            <button onClick={onLogout}><Icon name="exit"/>{guestMode ? '退出访客' : '退出登录'}</button>
+          </Menu>
+        </nav>
+        <div className="spacer"/>
+        {!guestMode && !phone && (
+          <button className="wb-people" title={'在线 ' + onlineNames.join('、')} aria-label="查看在线队员" onClick={() => choose('members')}>
+            {s.users.filter(u => u.online).slice(0, 4).map(u =>
+              <span key={u.name} style={{ background: u.color }}>{Array.from(u.name)[0]}</span>)}
+            {onlineNames.length > 4 && <small>+{onlineNames.length - 4}</small>}
           </button>
-          <div className="mw-brand">
-            <b>工作台</b>
-            <span className="dim">多人实时协作工作台</span>
-          </div>
-          <nav className="mw-nav">
-            {visibleNav.map((n) => (
-              <button key={n.key} className={view === n.key ? 'on' : ''} onClick={() => setView(n.key)}>
-                {n.label}
-                {n.key === 'git' && gitTotal > 0 && (
-                  <span className="nav-badge" title={`${gitTotal} 个未提交改动`}>
-                    {gitTotal > 99 ? '99+' : gitTotal}
-                  </span>
-                )}
-              </button>
-            ))}
-          </nav>
-          <div className="mw-top-right">
-            {info && !info.degraded && (
-              <span className={`mode-chip ${info.mode}`} title={info.publicUrl || location.origin}>
-                {info.mode === 'wan' ? '公网' : '局域网'}
-              </span>
-            )}
-            <span
-              className={`dot ${s.connected ? 'ok' : s.connecting ? 'pending' : ''}`}
-              title={s.connected ? '已连接' : '连接中'}
-            />
-            {s.connected && s.rtt > 0 && <span className="rtt" title="心跳往返时延">信号 {s.rtt}ms</span>}
-            <span className="dim urlhint">{location.host}</span>
-            {guestMode ? (
-              <span className="badge guest-badge" title="访客只读模式：只能查看，不能修改">
-                {`访客（只读）· ${user.guestName || user.name.replace(/^访客·/, '')}`}
-              </span>
-            ) : (
-              <span
-                className="badge"
-                title={`在线 ${onlineNames.length}/${s.users.length} 位成员`}
-              >
-                {onlineNames.length ? `在线：${onlineNames.join('、')}` : (s.users[0]?.name || user.name)}
-              </span>
-            )}
-            <button className="small-btn logout-btn" onClick={onLogout}>退出</button>
-          </div>
-        </header>
-        {banner && (
-          <div className={`mw-banner ${banner.kind}`}>
-            <span className="banner-text">{banner.text}</span>
-            {banner.retry && (
-              <button className="mini" onClick={() => biz.reconnectNow()}>立即重连</button>
-            )}
-          </div>
         )}
+        {!phone && <MotionSwitch/>}
+        <button className={'wb-chat-btn' + (showChat ? ' on' : '')} aria-label="团队聊天"
+          aria-expanded={showChat} onClick={() => {
+            setFocus(false); setChatOpen(!showChat);
+            if (phone) setSideOpen(false);
+          }}><Icon name="chat"/>{!compact && '聊天'}</button>
+        {!phone && <button className="wb-icon" title={focus ? '退出专注模式' : '专注模式'} aria-pressed={focus}
+          onClick={() => setFocus(!focus)}><Icon name="expand"/></button>}
+      </header>
+      {banner && <div className={`mw-banner ${banner.kind}`} role="status">
+        <span className="banner-text">{banner.text}</span>
+        {banner.retry && <button className="mini" onClick={() => biz.reconnectNow()}>立即重连</button>}
+      </div>}
+      <div className="wb-layout">
+        {((showChat && overlayChat) || (showTree && phone)) &&
+          <button className="wb-curtain" aria-label="关闭侧栏" onClick={() => {
+            if (phone) setSideOpen(false);
+            if (overlayChat) setChatOpen(false);
+          }}/>}
+        <aside className="wb-tree" hidden={!showTree}>
+          <FileTree tree={tree} current={rel} readOnly={guestMode} onSelect={openFile}
+            onHide={() => setSideOpen(false)} refreshTree={refreshTree}/>
+          {!guestMode && <button className="wb-git" onClick={() => choose('git')}>
+            <Icon name="git"/>版本管理<div className="spacer"/>
+            {gitTotal > 0 && <span className="wb-count">{gitTotal}</span>}
+          </button>}
+        </aside>
+        <main className="wb-main">
+          <section className="wb-code" hidden={view !== 'editor'}>
+            <div className="wb-tabs">
+              {!showTree && <button className="wb-icon" title="项目文件" onClick={showFiles}><Icon name="panel"/></button>}
+              <div className="wb-files">
+                {paths.map(path => (
+                  <div key={path} className={'wb-tab' + (path === rel ? ' current' : '')}>
+                    <button title={path} onClick={() => openFile(path)} ref={path === rel ? activeTab : null}
+                      aria-pressed={path === rel}><Icon name={path.startsWith('code/') ? 'code' : 'lock'} size={15}/>
+                      <span>{paths.some(p => p !== path && p.split('/').pop() === path.split('/').pop()) ? path : path.split('/').pop()}</span>
+                    </button>
+                    <button className="wb-icon" title={'关闭 ' + path} onClick={() => closeTab(path)}><Icon name="close" size={13}/></button>
+                  </div>
+                ))}
+              </div>
+              {!paths.length && <span className="dim small">项目文件</span>}
+            </div>
+            <div className="wb-editors">
+              {paths.map(path => {
+                if (path !== rel && !pending.current.has(path)) return null;
+                const file = findFile(tree, path);
+                const plain = !path.startsWith('code/');
+                return <div className="wb-editor" key={path} hidden={path !== rel}>
+                  {!file ? <TreeError msg={treeErr || '未找到文件，请刷新文件树'} onRetry={() => { void refreshTree(); }}/> :
+                    file.size > 2 * 1024 * 1024 ? <OversizeFile file={file}/> :
+                    <React.Suspense fallback={<EditorLoading/>}>
+                      <Editor positions={positions.current} rel={path} user={user} readOnly={guestMode || plain} plainReadOnly={plain}
+                        onPending={trackPending} onGoRun={id => {
+                          setRunId(id); setFocus(false); setRunView('output'); setLarge(false);
+                        }}/>
+                    </React.Suspense>}
+                </div>;
+              })}
+              {!paths.length && (treeErr ? <TreeError msg={treeErr} onRetry={() => { void refreshTree(); }}/> :
+                <EmptyHint readOnly={guestMode} onNew={showFiles}/>)}
+            </div>
+            {!focus && <div className={'wb-run ' + (runView === 'closed' ? 'closed' : large ? 'large' : '')}>
+              <div className="wb-runbar">
+                <button className={runView === 'output' ? 'selected' : ''} onClick={() => setRunView('output')}>
+                  <Icon name="console"/>运行输出</button>
+                <button className={runView === 'history' ? 'selected' : ''} onClick={() => setRunView('history')}>历史记录</button>
+                <div className="spacer"/>
+                {runView !== 'closed' && <button className="wb-icon" title={large ? '恢复高度' : '放大面板'} onClick={() => setLarge(!large)}>
+                  <Icon name={large ? 'minus' : 'expand'} size={15}/></button>}
+                <button className="wb-icon" title={runView === 'closed' ? '展开输出' : '收起输出'}
+                  onClick={() => setRunView(runView === 'closed' ? 'output' : 'closed')}>
+                  <Icon name={runView === 'closed' ? 'up' : 'down'}/></button>
+              </div>
+              {runView !== 'closed' && <Runner readOnly={guestMode} history={runView === 'history'} active={runId}
+                onOpen={(path,id) => {
+                  setRunId(id); setRunView('output'); setLarge(false); openFile(path);
+                  if (!findFile(tree, path)) void refreshTree();
+                }}/>}
+            </div>}
+          </section>
+          {docsLoaded && <section className="wb-docs" hidden={view !== 'docs'}>
+            <React.Suspense fallback={<DocsLoading/>}>
+              <Docs user={{ ...user, role: meRole || user.role }} readOnly={guestMode}/>
+            </React.Suspense>
+          </section>}
+          {!guestMode && view === 'git' && <Git/>}
+          {view === 'kanban' && <Kanban readOnly={guestMode}/>}
+          {view === 'timer' && <Timer readOnly={guestMode}/>}
+          {view === 'paste' && <Paste readOnly={guestMode}/>}
+          {view === 'share' && <Share readOnly={guestMode}/>}
+          {!guestMode && view === 'network' && <Network onLogout={onLogout}/>}
+          {!guestMode && view === 'members' && <Members/>}
+          {!guestMode && view === 'audit' && isOwner && auditEnabled && <Audit/>}
+        </main>
+        <aside className="wb-chat" hidden={!showChat}>
+          <ChatOrbit visible={showChat}/>
+          <div className="wb-head"><Icon name="chat"/><b>团队聊天</b><div className="spacer"/>
+            <button className="wb-icon" title="关闭聊天" onClick={() => setChatOpen(false)}><Icon name="close"/></button>
+          </div>
+          <Chat readOnly={guestMode} visible={showChat}/>
+        </aside>
       </div>
-
-      <aside className={`mw-side ${sideOpen ? 'open' : ''}`}>
-        <FileTree
-          tree={tree}
-          current={rel}
-          readOnly={guestMode}
-          onSelect={(r) => {
-            setRel(r);
-            setSideOpen(false);
-            // 文档视图下点文件 = 打开代码/文本编辑器
-            setView('editor');
-          }}
-          refreshTree={refreshTree}
-        />
-      </aside>
-      {sideOpen && <div className="mw-scrim" onClick={() => setSideOpen(false)} />}
-
-      <main className="mw-main">
-        {view === 'editor' && selFile && (selFile.size > 2 * 1024 * 1024 ? (
-          <OversizeFile file={selFile} />
-        ) : (
-          <React.Suspense fallback={<EditorLoading />}>
-            <Editor
-              key={rel}
-              rel={rel}
-              user={user}
-              readOnly={guestMode || fileReadOnly}
-              plainReadOnly={fileReadOnly}
-              onGoRun={() => setView('run')}
-            />
-          </React.Suspense>
-        ))}
-        {view === 'editor' && !selFile && (treeErr
-          ? <TreeError msg={treeErr} onRetry={() => { refreshTree().catch(() => {}); }} />
-          : <EmptyHint onNew={() => refreshTree()} readOnly={guestMode} />)}
-        {view === 'docs' && (
-          <React.Suspense fallback={<DocsLoading />}>
-            <Docs user={{ ...user, role: meRole || user.role }} readOnly={guestMode} />
-          </React.Suspense>
-        )}
-        {!guestMode && view === 'git' && <Git />}
-        {view === 'run' && <Runner readOnly={guestMode} onOpen={(r) => setRel(r)} />}
-        {view === 'chat' && <Chat readOnly={guestMode} />}
-        {view === 'kanban' && <Kanban readOnly={guestMode} />}
-        {view === 'timer' && <Timer readOnly={guestMode} />}
-        {view === 'paste' && <Paste readOnly={guestMode} />}
-        {view === 'share' && <Share readOnly={guestMode} />}
-        {!guestMode && view === 'network' && <Network onLogout={onLogout} />}
-        {!guestMode && view === 'members' && <Members />}
-        {!guestMode && view === 'audit' && isOwner && auditEnabled && <Audit />}
-      </main>
+      <footer className="wb-status">
+        <span title={info?.publicUrl || location.host}><span className={'dot' + (s.connected ? ' ok' : '')}/>
+          {!s.connected ? '连接中' : info?.degraded || !info ? '已连接' : info.mode === 'wan' ? '公网' : '局域网'}
+        </span>
+        <span title={onlineNames.join('、')}>{onlineNames.length} 人在线</span>
+        {!phone && <span>{location.host}{s.rtt > 0 && ` · ${s.rtt} ms`}</span>}
+        <div className="spacer"/>
+        <b>{guestMode ? '访客（只读）' : isOwner ? '队长' : '队员'} · {user.guestName || user.name}</b>
+        {!phone && <button className="wb-icon" onClick={onLogout} title="退出登录"><Icon name="exit" size={14}/></button>}
+      </footer>
     </div>
   );
 }
@@ -591,8 +698,8 @@ export default function App() {
 function EmptyHint({ onNew, readOnly }: { onNew: () => void; readOnly?: boolean }) {
   return (
     <div className="mw-empty">
-      <p>{readOnly ? '工作区暂无文件。' : '工作区暂无文件，点击左侧「新建文件」开始。'}</p>
-      <button onClick={onNew}>刷新文件树</button>
+      <p>{readOnly ? '请选择文件查看。' : '选择文件开始编辑，也可点击文件区的 ＋ 新建。'}</p>
+      <button className="small-btn" onClick={onNew}>项目文件</button>
     </div>
   );
 }

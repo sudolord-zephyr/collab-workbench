@@ -645,6 +645,7 @@ class Hub {
       MW_ROLE: 'child',
       PORT: String(port),
       MW_HOST: '0.0.0.0',
+      MW_WORKSPACE_NAME: ws.name,
       MW_WORKSPACE: path.join(ws.dir, 'workspace'),
       MATHWORK_SHARE: path.join(ws.dir, 'share'),
       MW_RUNTIME_DIR: path.join(ws.dir, 'runtime'),

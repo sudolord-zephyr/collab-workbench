@@ -6,6 +6,7 @@
  * 目录支持无限层级（服务端最多 8 层），默认全部展开。
  */
 import React, { useMemo, useState } from 'react';
+import { Icon } from './Icon';
 import { langOf, extLabel } from '../lib/util';
 import { api, withLegacyAuth, withAuthQuery } from '../lib/session';
 
@@ -25,6 +26,7 @@ export interface TreeGroup {
 }
 
 interface Props {
+  onHide: () => void;
   tree: TreeGroup[];
   current: string;
   onSelect: (rel: string) => void;
@@ -162,7 +164,8 @@ function DirView({
   );
 }
 
-export default function FileTree({ tree, current, onSelect, refreshTree, readOnly }: Props) {
+export default function FileTree({ tree, current, onSelect, onHide, refreshTree, readOnly }: Props) {
+  const [mode, setMode] = useState<'' | 'file' | 'folder'>('');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [dir, setDir] = useState('code');
   const [name, setName] = useState('');
@@ -209,6 +212,7 @@ export default function FileTree({ tree, current, onSelect, refreshTree, readOnl
       setName('');
       const created = j.rel || rel;
       await refreshTree(created);
+      setMode(''); setCollapsed(new Set());
       onSelect(created);
     } catch (e: any) {
       setErr(e?.message || '创建文件失败');
@@ -222,7 +226,7 @@ export default function FileTree({ tree, current, onSelect, refreshTree, readOnl
     setFolderErr('');
     let path = folder.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     if (!path) { setFolderErr('请输入文件夹名称或路径'); return; }
-    if (!path.startsWith('code/')) path = `code/${path}`;
+    if (path !== 'code' && !path.startsWith('code/')) path = `code/${path}`;
     if (path === 'code') { setFolderErr('不能在 code 根目录本身新建文件夹'); return; }
     if (path.split('/').some((s) => !s || s === '.' || s === '..')) { setFolderErr('路径不合法'); return; }
     setBusy('folder');
@@ -237,6 +241,7 @@ export default function FileTree({ tree, current, onSelect, refreshTree, readOnl
       setFolder('');
       // 不能用 refreshTree(rel)（那会把 rel 当文件选中）
       await refreshTree();
+      setMode(''); setCollapsed(new Set());
     } catch (e: any) {
       setFolderErr(e?.message || '创建文件夹失败');
     } finally {
@@ -246,15 +251,74 @@ export default function FileTree({ tree, current, onSelect, refreshTree, readOnl
 
   return (
     <div className="ftree">
-      <div className="ftree-title">工作区</div>
+      <div className="wb-head"><b>项目文件</b><div className="spacer"/>
+        <button className="wb-icon" title="刷新文件树" onClick={() => void refreshTree()}><Icon name="refresh" size={15}/></button>
+        {!readOnly && <button className="wb-icon" title="新建文件或文件夹" aria-expanded={!!mode}
+          onClick={() => setMode(mode ? '' : 'file')}><Icon name={mode ? 'close' : 'plus'}/></button>}
+        <button className="wb-icon" title="收起文件栏" onClick={onHide}><Icon name="panel"/></button>
+      </div>
+      {!readOnly && mode && <div className="wb-create">
+        <div className="wb-types">
+          <button aria-pressed={mode === 'file'} disabled={!!busy} onClick={() => setMode('file')}>文件</button>
+          <button aria-pressed={mode === 'folder'} disabled={!!busy} onClick={() => setMode('folder')}>文件夹</button>
+        </div>
+      {mode === 'file' && (
+      <div className="ftree-new">
+        <div className="ftree-new-title">新建文本文件</div>
+        <input
+          value={dir}
+          placeholder="目录，如 code 或 code/子目录"
+          onChange={(e) => { setDir(e.target.value); setErr(''); }}
+          aria-label="新建文件的目录"
+        />
+        <div className="ftree-new-row">
+          <input
+            value={name}
+            placeholder="文件名（可不写扩展名）"
+            onChange={(e) => { setName(e.target.value); setErr(''); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void createFile(); }}
+            aria-label="文件名"
+          />
+          <select value={ext} onChange={(e) => setExt(e.target.value)} aria-label="扩展名">
+            {EXT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.v}</option>)}
+          </select>
+        </div>
+        <button type="button" className="small-btn" onClick={() => { void createFile(); }} disabled={!!busy}>
+          {busy === 'file' ? '创建中…' : '新建文件'}
+        </button>
+        {err && <div className="err small">{err}</div>}
+      </div>
+      )}
+
+      {mode === 'folder' && (
+      <div className="ftree-new">
+        <div className="ftree-new-title">新建文件夹（仅 code/）</div>
+        <div className="ftree-new-row">
+          <input
+            value={folder}
+            placeholder="如 results 或 code/figures"
+            onChange={(e) => { setFolder(e.target.value); setFolderErr(''); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void createFolder(); }}
+            aria-label="新建文件夹路径"
+          />
+        </div>
+        <button type="button" className="small-btn" onClick={() => { void createFolder(); }} disabled={!!busy}>
+          {busy === 'folder' ? '创建中…' : '新建文件夹'}
+        </button>
+        {folderErr && <div className="err small">{folderErr}</div>}
+      </div>
+      )}
+      </div>}
       {groups.length === 0 && <div className="dim small">暂无文件</div>}
 
       {groups.map((g) => (
         <section className="ftree-group" key={g.dir}>
-          <div className="ftree-grouplabel" title={g.dir}>
-            <span className="ftree-name">{g.label || g.dir}</span>
+          <button className="ftree-grouplabel" title={g.dir} onClick={() => toggle(g.dir)} aria-expanded={!collapsed.has(g.dir)}>
+            <Icon name={collapsed.has(g.dir) ? 'right' : 'down'} size={13}/><Icon name="folder" size={15}/>
+            <span className="ftree-name">{(g.label || g.dir).replace('（只读）', '')}</span>
             <span className={`ftree-ro ${g.writable && !readOnly ? 'rw' : ''}`}>{g.writable && !readOnly ? '可写' : '只读'}</span>
-          </div>
+          </button>
+          {!collapsed.has(g.dir) && <>
           {g.dirs.map((d) => (
             <DirView
               key={d.rel}
@@ -278,55 +342,10 @@ export default function FileTree({ tree, current, onSelect, refreshTree, readOnl
             />
           ))}
           {!g.dirs.length && !g.files.length && <div className="dim small ftree-empty">（空）</div>}
+          </>}
         </section>
       ))}
 
-      {!readOnly && (
-      <div className="ftree-new">
-        <div className="ftree-new-title">新建文本文件</div>
-        <input
-          value={dir}
-          placeholder="目录，如 code 或 code/子目录"
-          onChange={(e) => { setDir(e.target.value); setErr(''); }}
-          aria-label="新建文件的目录"
-        />
-        <div className="ftree-new-row">
-          <input
-            value={name}
-            placeholder="文件名（可不写扩展名）"
-            onChange={(e) => { setName(e.target.value); setErr(''); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') void createFile(); }}
-            aria-label="文件名"
-          />
-          <select value={ext} onChange={(e) => setExt(e.target.value)} aria-label="扩展名">
-            {EXT_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.v}</option>)}
-          </select>
-        </div>
-        <button type="button" className="small-btn" onClick={() => { void createFile(); }} disabled={!!busy}>
-          {busy === 'file' ? '创建中…' : '新建文件'}
-        </button>
-        {err && <div className="err small">{err}</div>}
-      </div>
-      )}
-
-      {!readOnly && (
-      <div className="ftree-new">
-        <div className="ftree-new-title">新建文件夹（仅 code/）</div>
-        <div className="ftree-new-row">
-          <input
-            value={folder}
-            placeholder="如 results 或 code/figures"
-            onChange={(e) => { setFolder(e.target.value); setFolderErr(''); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') void createFolder(); }}
-            aria-label="新建文件夹路径"
-          />
-        </div>
-        <button type="button" className="small-btn" onClick={() => { void createFolder(); }} disabled={!!busy}>
-          {busy === 'folder' ? '创建中…' : '新建文件夹'}
-        </button>
-        {folderErr && <div className="err small">{folderErr}</div>}
-      </div>
-      )}
     </div>
   );
 }

@@ -1,0 +1,232 @@
+/* Shared controls */
+:root {
+  --wb-base:#10141c; --wb-side:#151a23; --wb-border:#2a3240;
+  --wb-text:#e4eaf5; --wb-dim:#9cabbe; --wb-accent:#9bb7ff;
+  --wb-selected:#233451; --wb-mint:#69e0b0;
+}
+.wb-mark, .wb svg, .wb-menu svg { flex:none; vertical-align:middle }
+.wb-menu { position:relative; color:var(--wb-dim) }
+.wb-menu summary {
+  display:flex; align-items:center; gap:6px; height:100%; padding:0 13px;
+  list-style:none; cursor:pointer; white-space:nowrap; font-size:14px;
+}
+.wb-menu summary::-webkit-details-marker { display:none }
+.wb-menu[open] summary, .wb-menu summary:hover { background:#ffffff0c; color:#fff }
+.wb-options {
+  display:grid; position:absolute; top:calc(100% + 5px); right:0; z-index:90;
+  padding:5px; min-width:166px; border:1px solid #384456; border-radius:10px;
+  background:#1c2431; box-shadow:0 10px 28px #03060b80; max-height:72dvh; overflow:auto;
+}
+.wb-options button, .wb-icon, .wb-top button, .wb-git, .wb-types button,
+.wb-tab button, .wb-runbar button, .wb-doc-list button, .runner-head .run-rel {
+  display:inline-flex; align-items:center; gap:8px; background:none; border:0;
+  color:#bec9da; font:inherit; padding:7px 10px; border-radius:6px; white-space:nowrap;
+}
+.wb-options button { justify-content:flex-start; font-size:13px; padding:9px 10px }
+.wb-options .danger { color:#ffaeaa; border-top:1px solid var(--wb-border) }
+.wb-icon, .wb .wb-icon { padding:6px; color:var(--wb-dim) }
+.wb-options button:hover, .wb-top button:hover, .wb-icon:hover, .wb-git:hover,
+.wb-doc-list button:hover, .wb-runbar button:hover, .wb-tab button:hover, .wb-types button:hover {
+  background:#ffffff0c; color:white;
+}
+.wb-count { font-size:11px; padding:1px 6px; border-radius:5px; background:#ffffff13; color:#c6d7ff }
+.wb button:focus-visible, .wb summary:focus-visible, .hub-root :focus-visible {
+  outline:2px solid var(--wb-accent); outline-offset:-2px;
+}
+.wb, .wb *:not(.monaco-editor *) { scrollbar-color:#394659 transparent; scrollbar-width:thin }
+.wb [hidden]:not(.monaco-editor *), .hub-root [hidden] { display:none!important }
+.wb {
+  display:flex; flex-direction:column; height:100%; height:100dvh;
+  min-width:0; overflow:hidden; color:var(--wb-text); background:var(--wb-base);
+}
+.wb .dim { color:var(--wb-dim) }
+.wb-top, .wb-head, .wb-status, .wb-runbar, .wb-brand, .wb-tabs, .wb-send {
+  display:flex; align-items:center; gap:10px; flex:none; min-width:0;
+}
+.wb-top, .wb-head, .wb-tabs, .wb-runbar {
+  background:var(--wb-side); border-bottom:1px solid var(--wb-border);
+}
+.wb-top { height:58px; padding:0 18px; gap:14px; z-index:61 }
+.wb-brand { max-width:23%; font-size:15px; padding-right:16px; border-right:1px solid var(--wb-border) }
+.wb-brand b,.wb-status b,.wb-tab button span,.wb-doc-list button,.run-rel {
+  text-overflow:ellipsis; white-space:nowrap; overflow:hidden;
+}
+.wb-top nav { display:flex; align-self:stretch; gap:3px }
+.wb-top nav > button, .wb-runbar > button:not(.wb-icon) {
+  border-radius:0; font-size:14px; padding:0 14px; align-self:stretch;
+}
+.wb-top nav > .selected, .wb-runbar .selected {
+  box-shadow:inset 0 -2px var(--wb-accent); color:white; background:#91b4ff0a; font-weight:600;
+}
+.wb-top .wb-people { gap:0; padding:0 4px; color:white }
+.wb-people span,.wb-avatar {
+  display:grid; place-items:center; border-radius:50%; height:29px; width:29px;
+  background:#3e6cba; font-size:12px; font-weight:600; color:white; text-shadow:0 1px 3px #0009;
+}
+.wb-people span { border:2px solid var(--wb-side); margin-left:-6px }
+.wb-people small { margin-left:4px }
+.wb-top .on, .wb-types [aria-pressed=true], .wb-doc-list .on { background:var(--wb-selected); color:var(--wb-accent) }
+.wb-layout { position:relative; display:flex; flex:1; min-height:0; overflow:hidden }
+.wb-tree, .wb-chat, .wb-doc-list {
+  background:var(--wb-side); display:flex; flex-direction:column; flex:none; min-height:0;
+  width:clamp(212px,17vw,265px); border-right:1px solid var(--wb-border);
+}
+.wb-head { min-height:46px; padding:0 11px 0 16px; gap:5px; font-size:13px }
+.wb-main { flex:1; min-width:0; min-height:0; overflow:auto }
+.wb-main > .view-timer, .wb-main > .view-paste, .wb-main > .view-members { height:100%; overflow:auto }
+.wb-tree .ftree { overflow:auto; flex:1; padding:0 10px 12px }
+.wb-tree .wb-head { margin:0 -10px; position:sticky; top:0; z-index:1; border-bottom:0 }
+.wb-tree .ftree-file { min-height:32px; color:#c7d1e1 }
+.wb-tree .ftree-file.on { color:white; background:var(--wb-selected) }
+.wb-tree .ftree-grouplabel {
+  background:transparent; border:none; width:100%; min-height:30px;
+  color:#c1cde1; justify-content:flex-start; font-size:13px; margin:4px 0 1px;
+}
+.wb-tree .ftree-ro { margin-left:auto; font-size:11px; background:none; border:0 }
+.wb-tree .ftree-ro.rw { display:none }
+.wb-tree .ftree-dirname { min-height:28px; color:#adbfe1 }
+.wb-tree .lang-tag { background:transparent; color:#abbfff; font:600 11px Consolas,monospace; min-width:25px; text-align:center }
+.wb-tree .lang-python { color:#ffcf86 }
+.wb-tree .lang-markdown { color:#83d4b6 }
+.wb-create { padding:8px; background:var(--wb-base); border-radius:8px }
+.wb-types { display:flex; gap:5px; font-size:12px }
+.wb-tree .ftree-new { margin-top:6px; padding-top:6px }
+.wb-tree .ftree-new input,.wb-tree .ftree-new select { min-width:0; max-width:100%; font-size:12px; padding:7px }
+.wb-git { border-top:1px solid var(--wb-border); padding:13px 16px; border-radius:0; font-size:13px }
+.wb-code,.wb-docs,.wb-doc-layout { height:100%; display:flex; min-width:0; min-height:0 }
+.wb-doc-list { padding:15px 10px; gap:6px; overflow:auto; font-size:13px }
+.wb-doc-list b { padding:0 10px 10px }
+.wb-doc-list button { text-align:left; display:block; flex:none }
+.wb-doc-body { min-width:0; flex:1 }
+.wb-code { position:relative; flex-direction:column }
+.wb-tabs { height:46px; padding-right:174px; gap:4px }
+.wb-files { display:flex; height:100%; overflow:auto hidden; scrollbar-width:none!important }
+.wb-tab { display:flex; flex:none; border-right:1px solid var(--wb-border); padding:0 5px 0 4px; align-items:center }
+.wb-tab.current { background:var(--wb-base); box-shadow:inset 0 2px var(--wb-accent) }
+.wb-tab button { font-size:13px; max-width:200px; gap:6px; padding:7px 6px }
+.wb-tab.current button:first-child { font-weight:600; color:white }
+.wb-tab button svg:first-child { color:#98b2df }
+.wb-tab .wb-icon { padding:4px }
+.wb-editors { min-height:0; flex:1 }
+.wb-editor { height:100% }
+.wb-code .ed-bar {
+  position:absolute; right:9px; top:0; height:45px; max-width:166px;
+  gap:9px; padding:0; border:0; flex-wrap:nowrap; background:none;
+}
+.wb-code .ed-bar .spacer { display:none }
+.wb-code .run-lock { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+.wb-code .sync-tag { white-space:nowrap; font-size:11px; padding:0; background:none; border:0 }
+.wb-code .wb-play {
+  display:inline-flex; align-items:center; gap:6px; border:none;
+  font-weight:650; padding:7px 14px; color:#0c332a; background:var(--wb-mint); white-space:nowrap;
+}
+.wb-code .wb-play:hover { background:#97edce }
+.wb-code .wb-play:disabled { opacity:.6; cursor:default }
+.wb-run { display:flex; flex-direction:column; flex:none; min-height:0; height:clamp(168px,25vh,255px); border-top:1px solid var(--wb-border) }
+.wb-run.large { height:60% }
+.wb-run.closed { height:40px }
+.wb-runbar { height:39px; padding:0 9px; gap:4px }
+.wb-runbar > button:not(.wb-icon) { font-size:13px; padding:0 11px }
+.wb .view-runner { flex:1; min-height:0; overflow:auto }
+.wb .runner-head { padding:4px 12px; font-size:12px; flex-wrap:wrap; gap:7px; background:#111822; flex:none }
+.wb .runner-head .run-rel { display:block; padding:3px; max-width:45%; color:var(--wb-accent) }
+.wb .runner-list { flex-direction:column; padding:8px 11px; overflow:auto; min-height:0 }
+.wb .runner-list button { min-height:33px; flex-shrink:0; background:var(--wb-side) }
+.wb .run-rel { color:var(--wb-accent) }
+.wb .term { background:#10151e; line-height:1.7; padding:9px 16px; min-height:48px }
+.wb .view-runner .mw-banner { font-size:12px; flex:none; padding:5px 10px }
+.wb-chat { width:clamp(280px,22.5vw,350px); border-right:0; border-left:1px solid var(--wb-border) }
+.wb-chat .wb-head { gap:9px }
+.wb-chat .view-chat { min-height:0; flex:1 }
+.wb-chat .chat-box { padding:20px 16px; gap:22px; min-height:0 }
+.wb-chat .msg { max-width:none; background:none; border:0; position:relative; padding:0 0 0 39px; font-size:13px }
+.wb-avatar { position:absolute; left:0; top:0 }
+.wb-chat .msg-text { color:#c7d2e3; line-height:1.7; overflow-wrap:anywhere }
+.wb-chat .chat-input-row {
+  display:block; padding:10px; margin:0 12px 14px; background:#10151e;
+  border:1px solid #37455a; border-radius:9px;
+}
+.wb-chat .chat-input-row:focus-within { border-color:#6e93db }
+.wb-chat textarea { display:block; padding:2px 4px; resize:none; width:100%; font-size:13px; line-height:1.6; background:none; border:none }
+.wb-send { margin-top:7px; color:var(--wb-dim); font-size:13px; justify-content:space-between }
+.wb-send button.primary { padding:7px 10px; background:var(--wb-accent); color:#142035 }
+.wb-send button:disabled { opacity:.5 }
+.wb-status {
+  min-height:28px; gap:14px; padding:0 15px; color:#a6b5cb;
+  font-size:12px; background:#151c28; border-top:1px solid var(--wb-border);
+}
+.wb-status .dot.ok { background:var(--wb-mint); box-shadow:none }
+.wb-status b { max-width:42%; font-weight:500 }
+.wb-curtain { position:absolute; inset:0; background:#03060d66; z-index:30; border:none }
+@media(max-width:1120px) {
+  .wb-top { padding:0 13px; gap:10px }
+  .wb-top nav > button { padding:0 10px }
+  .wb-top nav > button svg { display:none }
+  .wb-chat { width:265px }
+  .wb-tree,.wb-doc-list { width:192px }
+  .wb-head { padding:0 7px 0 11px; gap:1px }
+}
+@media(max-width:970px) {
+  .wb-chat { position:absolute; right:0; top:0; bottom:0; width:min(90%,345px); z-index:32; box-shadow:-10px 0 20px #0003 }
+  .wb-top .wb-people { display:none }
+  .wb-top nav > button { padding:0 8px }
+  .wb-brand { padding-right:9px }
+}
+@media(max-width:760px) {
+  .wb-top { height:51px; padding:0 10px; gap:6px }
+  .wb-top .wb-brand { max-width:32%; font-size:13px; border-right:0; padding:0; gap:7px }
+  .wb-mark { width:25px; height:25px }
+  .wb-top nav > button,.wb-top summary,.wb-top .wb-chat-btn { font-size:13px; padding:0 8px }
+  .wb-top .wb-chat-btn { min-height:34px }
+  .wb-top nav { gap:0 }
+  .wb-top .wb-menu summary svg { display:none }
+  .wb-tree { position:absolute; top:0; bottom:0; left:0; width:min(84vw,300px); z-index:32 }
+  .wb-doc-list { display:none }
+  .wb-status { gap:8px; padding:0 9px; font-size:11px }
+  .wb-tabs { padding-right:115px }
+  .wb-tab button { max-width:130px }
+  .wb-code .ed-bar { right:6px; max-width:108px; gap:4px }
+  .wb-code .wb-play { padding:5px 8px; min-height:30px; font-size:12px; gap:3px }
+  .wb-code .sync-tag { overflow:hidden; max-width:44px; text-overflow:ellipsis }
+  .wb-code .sync-tag .dot { display:none }
+  .wb-runbar > button:not(.wb-icon) { padding:0 7px; font-size:12px }
+  .wb-run { height:clamp(156px,26vh,192px) }
+  .wb .runner-head { gap:4px; padding:3px 7px }
+  .wb .runner-head .run-rel { max-width:38% }
+  .wb .runner-head .run-policy { font-size:11px }
+  .wb .runner-head .run-countdown { font-size:11px }
+  .wb .view-runner .term { font-size:12px; padding:6px 10px }
+}
+@media(max-width:460px) {
+  .wb-brand b { max-width:21vw }
+  .wb-menu.selected summary { max-width:80px; overflow:hidden }
+  .wb-top .wb-menu .wb-options { right:-25px }
+  .wb-top nav > button,.wb-top summary { padding:0 6px }
+  .wb-chat textarea { font-size:16px }
+}
+@media(max-width:365px) {
+  .wb-brand b { display:none }
+}
+@media(max-height:520px) {
+  .wb-run { height:36vh }
+  .wb-status { display:none }
+}
+
+
+.wb-docs > .docs-view, .wb-doc-layout { flex:1; min-width:0 }
+.wb-doc-body > * { max-width:100% }
+.wb .ftree-new-row { flex-wrap:wrap }
+.wb .ftree-new-row input { flex-basis:100% }
+.wb .ftree-new-row select { width:100% }
+.wb .wb-chat .msg-text { white-space:pre-wrap }
+.wb-types button { flex:1; justify-content:center }
+.wb .wb-status b { min-width:0 }
+.wb .runner-head { min-height:28px }
+.wb-tree .ftree-grouplabel .ftree-name { text-align:left }
+@media(max-width:760px) {
+  .wb-code .ed-bar .run-lock { font-size:11px; padding:0 }
+
+  .wb-code .ed-bar .run-lock + .wb-play:disabled { display:none }
+
+  .wb .wb-tab button:first-child { max-width:calc(100vw - 188px) }
+}

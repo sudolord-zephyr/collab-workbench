@@ -1,3 +1,6 @@
+import { Orbit } from './Orbit';
+import { MotionSwitch } from './MotionSwitch';
+import { Mark } from './Icon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchServerInfo, modeLabel, ServerInfo } from '../lib/net';
 import type { LoginResult } from '../lib/session';
@@ -124,9 +127,10 @@ export default function Login({ onLogin, notice, hint }: Props) {
 
   return (
     <div className="login-wrap">
+      <Orbit/><MotionSwitch/>
       <div className="login-card">
-        <h1>工作台</h1>
-        <p className="dim">多人实时协作工作台 · {isWan ? '公网协作' : '局域网共享'}会话</p>
+        <h1><Mark/>工作台</h1>
+        <p className="dim">实时协作 · {isWan ? '公网协作' : '局域网共享'}会话</p>
 
         {/* 服务器信息：先取 /api/server/info，失败也不阻塞登录 */}
         <div className={`srv-card ${degraded ? 'warn' : ''}`}>
@@ -163,7 +167,9 @@ export default function Login({ onLogin, notice, hint }: Props) {
               <div className="dim small">
                 {isWan
                   ? '公网地址由隧道提供，重启服务后可能变化；队友只需浏览器，无需安装任何客户端。'
-                  : `队友在同一局域网用浏览器打开 http://${location.host} 即可加入。`}
+                  : ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
+                    ? '队友可通过管理页「邀请」中的局域网地址加入。'
+                    : `队友在同一局域网用浏览器打开 ${location.origin} 即可加入。`}
               </div>
             </>
           )}
@@ -172,23 +178,23 @@ export default function Login({ onLogin, notice, hint }: Props) {
         {notice && <p className="login-notice">{notice}</p>}
         {hint && <p className="dim small login-hint">{hint}</p>}
 
-        <label>昵称</label>
+        <label htmlFor="wb-nick">昵称</label>
         <input
-          value={nick}
+          id="wb-nick" value={nick}
           placeholder="例如：队长 / 小林"
           maxLength={20}
           autoComplete="nickname"
           onChange={(e) => setNick(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(); }}
           autoFocus
         />
-        <label>会话口令</label>
+        <label htmlFor="wb-pass">会话口令</label>
         <input
-          value={code}
+          id="wb-pass" value={code}
           placeholder={CODE_HINT}
           autoComplete="current-password"
           onChange={(e) => setCode(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(); }}
         />
         {err && (
           <p className="err">

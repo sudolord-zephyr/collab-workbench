@@ -123,7 +123,7 @@ export interface CloudSyncResult {
   durationMs?: number;
   error?: string;
   code?: string;
-  blocked?: { deletes?: number; baseCount?: number; msg?: string } | null;
+  blocked?: { reviewId?: string; local?: number; remote?: number; deletes?: number; baseCount?: number; msg?: string } | null;
   uploaded?: number;
   downloaded?: number;
   deletedLocal?: number;
@@ -313,14 +313,16 @@ export const api = {
       30_000,
     ),
   cloud: () => request<CloudResponse>('/cloud'),
-  saveCloud: (cloud: CloudConfig) =>
+  saveCloud: (cloud: Partial<CloudConfig>) =>
     request<CloudResponse>('/cloud', { method: 'POST', body: JSON.stringify({ cloud }) }, 20_000),
   testCloud: (cloud: CloudConfig) =>
     request<CloudTestResponse>('/cloud/test', { method: 'POST', body: JSON.stringify({ cloud }) }, 45_000),
-  syncCloud: (force: boolean) =>
+  cloudReview: (id: string) =>
+    request<{ id: string; files: { side: 'local' | 'remote'; path: string }[] }>(`/cloud/review/${encodeURIComponent(id)}`),
+  syncCloud: (reviewId?: string) =>
     request<{ ok: boolean; started: boolean; status: CloudStatus }>(
       '/cloud/sync',
-      { method: 'POST', body: JSON.stringify({ force }) },
+      { method: 'POST', body: JSON.stringify({ force: !!reviewId, reviewId }) },
       20_000,
     ),
   cloudStatus: () => request<CloudResponse>('/cloud/status', {}, 10_000),

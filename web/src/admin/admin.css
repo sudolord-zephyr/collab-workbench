@@ -1,20 +1,20 @@
 /* 工作台管理页（admin.html）独立样式，与工作台主界面互不影响 */
 :root {
   --bg: #0b0f14;
-  --panel: #121a23;
-  --panel-2: #172230;
-  --border: #243140;
+  --panel: #151a23;
+  --panel-2: #212936;
+  --border: #2a3240;
   --text: #e6edf3;
   --dim: #93a4b5;
   --accent: #4e9cf5;
-  --green: #3fb950;
+  --green: #69e0b0;
   --amber: #d29922;
   --red: #f85149;
 }
 * { box-sizing: border-box; }
 html, body, #admin-root { height: 100%; margin: 0; }
 body {
-  background: radial-gradient(1200px 600px at 20% -10%, #16222f 0%, var(--bg) 55%) fixed;
+  background:var(--wb-base);
   color: var(--text);
   font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
@@ -49,7 +49,7 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 }
 .hub-btn:hover:not(:disabled) { border-color: #3b4f66; background: #1c2938; }
 .hub-btn:disabled { opacity: .5; cursor: not-allowed; }
-.hub-btn.primary { background: linear-gradient(180deg, #2f7fe0, #2368c4); border-color: #2f7fe0; color: #fff; font-weight: 600; }
+.hub-btn.primary { background:var(--wb-accent); border-color:transparent; color:#102040; font-weight: 600; }
 .hub-btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
 .hub-btn.danger { color: #ffb4ae; border-color: #5b2a27; background: #2a1717; }
 .hub-btn.danger:hover:not(:disabled) { background: #3a1d1c; border-color: #8b3a34; }
@@ -91,22 +91,32 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .hub-empty-icon { font-size: 42px; }
 .hub-empty .hub-btn { margin-top: 8px; }
 
-/* ---------- 卡片 ---------- */
-.hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
-.hub-card {
-  background: linear-gradient(180deg, var(--panel), #0f1620); border: 1px solid var(--border);
-  border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
-  transition: border-color .15s, transform .15s;
+/* 工作台列表 */
+.hub-grid { border:1px solid var(--border); border-radius:12px; background:var(--panel) }
+.hub-card,.hub-columns {
+  display:grid; align-items:center; gap:12px; padding:19px 21px;
+  grid-template-columns:minmax(140px,1fr) 85px minmax(125px,.8fr) minmax(285px,auto);
 }
-.hub-card:hover { border-color: #2f4260; transform: translateY(-1px); }
-.hub-card.running { border-color: #234a34; box-shadow: inset 0 0 0 1px rgba(63, 185, 80, .12); }
-.hub-card.error { border-color: #5b2a27; }
-.hub-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.hub-card-name { font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hub-card-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.hub-mode-badge { font-size: 12px; border-radius: 999px; padding: 3px 10px; border: 1px solid var(--border); }
-.hub-mode-badge.public { color: #9fd0ff; border-color: #234a70; background: #122234; }
-.hub-mode-badge.lan { color: #ffe0a3; border-color: #5a4a1e; background: #2a2412; }
+.hub-card { border-top:1px solid var(--border) }
+.hub-columns { font-size:12px; color:var(--dim); background:#191f2b; padding-block:12px; border-radius:12px 12px 0 0 }
+.hub-columns span:last-child { text-align:right }
+.hub-identity,.hub-access span,.hub-btn { display:flex; align-items:center; gap:9px; min-width:0 }
+.hub-identity > div,.hub-access { min-width:0 }
+.hub-card-name { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px }
+.hub-symbol { display:grid; place-items:center; flex:none; width:40px; height:40px; border-radius:10px; background:#233451; color:#9bb7ff }
+.hub-symbol.success { background:#16302e; color:#69e0b0 }
+.hub-symbol.warn { background:#352a20; color:#f5c172 }
+.hub-card-actions { justify-content:flex-end; align-items:center }
+.hub-card-actions .wb-menu summary { padding:8px }
+.hub-card-actions a { text-decoration:none }
+.hub-card .hub-card-error,.hub-notice { grid-column:1/-1; overflow-wrap:anywhere }
+.hub-access .hub-url { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100%; display:block; margin-top:3px }
+.hub-none { padding:24px; text-align:center; color:var(--dim) }
+.hub-filters { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin:22px 0 14px }
+.hub-filters > div { display:flex; padding:3px; background:var(--panel-2); border-radius:8px }
+.hub-filters input,.settings-select { padding:8px 11px; background:#10151e; color:var(--text); border:1px solid #354154; border-radius:7px }
+.hub-filters button,.settings-nav button { background:none; color:var(--dim); border:0; border-radius:6px; cursor:pointer; padding:7px 13px }
+.hub-filters button[aria-pressed=true] { background:#323e53; color:white }
 .hub-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .hub-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #55636f; }
 .hub-status.running { color: var(--green); }
@@ -213,7 +223,7 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 @media (max-width: 720px) {
   .hub-top { flex-direction: column; align-items: flex-start; }
   .hub-top-info { justify-content: flex-start; }
-  .hub-grid { grid-template-columns: 1fr; }
+
   .hub-mode-row { grid-template-columns: 1fr; }
   .hub-main { padding: 18px 14px 32px; }
   .hub-banner { flex-direction: column; align-items: flex-start; }
@@ -278,5 +288,87 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .hub-field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(78, 156, 245, .15); }
 @media (max-width: 720px) {
   .hub-nav { order: 3; width: 100%; margin-left: 0; }
-  .hub-info-grid, .hub-config-grid { grid-template-columns: 1fr; }
+  .hub-info-grid, .hub-config-grid { grid-template-columns:minmax(0,1fr) }
+}
+
+.hub-top { z-index:100; background:var(--wb-side); padding:10px 20px }
+.hub-top-info { margin-left:auto }
+.hub-top-info .hub-pill { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:24vw }
+.hub-brand { white-space:nowrap }
+.hub-section-head { flex-wrap:wrap; gap:12px }
+.hub-section-head h2 { font-size:22px; flex-wrap:wrap }
+.hub-btn { font-family:inherit; display:inline-flex; justify-content:center; border-radius:7px; gap:6px }
+.hub-btn.small { padding:7px 14px; font-size:13px }
+.hub-btn.guest-link { background:none; border-color:transparent; color:var(--wb-accent) }
+.hub-card-actions button:disabled { opacity:.55; cursor:default }
+.hub-field input,.hub-field select { min-width:0; max-width:100% }
+.hub-card-actions .wb-menu[open] { z-index:10 }
+.hub-main { width:min(1164px,100%); padding-bottom:90px }
+.settings-layout { display:grid; grid-template-columns:186px minmax(0,1fr); gap:32px; align-items:start }
+.settings-nav { display:grid; gap:6px; position:sticky; top:105px }
+.settings-nav h2 { font-size:18px; margin:3px 12px 12px }
+.settings-nav button { display:flex; align-items:center; font:inherit; gap:10px; padding:11px 14px }
+.settings-nav button[aria-pressed=true] { background:var(--wb-selected); color:var(--wb-accent) }
+.settings-nav button:hover,.hub-filters button:hover { color:white }
+.settings-select { display:none }
+.hub-config { min-width:0; gap:14px }
+.hub-config .hub-section-head { margin:0 0 3px }
+.hub-config-section { padding:19px 22px; border-radius:12px; min-width:0; overflow-wrap:anywhere }
+.hub-config-section .hub-modal-actions { flex-wrap:wrap }
+.sync-summary { flex:1; min-width:150px }
+.sync-summary h3 { font-size:17px }
+.sync-numbers { display:flex; flex-wrap:wrap; gap:6px 22px; align-items:center; color:var(--dim); font-size:13px; border-top:1px solid var(--border); padding-top:11px }
+.sync-numbers b { color:#dbe4ff; font-size:17px; margin-left:4px }
+.config-fold summary { cursor:pointer; font-size:14px; user-select:none }
+.config-fold[open] summary { margin-bottom:13px }
+.config-fold .hub-sync-log { margin-top:10px }
+.review-dialog { color:var(--text); background:var(--panel); width:min(94vw,600px); border:1px solid #45546c; border-radius:14px; padding:22px }
+.review-dialog::backdrop { background:#030715a8 }
+.review-dialog ul { max-height:42vh; overflow:auto; padding:12px; list-style:none; font:13px/1.85 Consolas,monospace; overflow-wrap:anywhere; background:#10151e }
+.review-dialog li b { color:#ffc386 }
+@media(max-width:1000px) {
+  .hub-top-info .hub-pill { display:none }
+  .hub-card,.hub-columns { padding:15px 12px; grid-template-columns:minmax(125px,1fr) 60px minmax(100px,1fr) minmax(252px,auto); gap:8px }
+  .hub-btn.small { padding:7px 9px }
+  .settings-layout { grid-template-columns:153px minmax(0,1fr); gap:14px }
+}
+@media(max-width:760px) {
+  .hub-top { flex-flow:row wrap; align-items:center; padding:10px 14px; gap:8px }
+  .hub-main { padding:18px 14px 65px }
+  .hub-top-info { gap:5px }
+  .hub-brand { gap:7px }
+  .hub-brand small { display:none }
+  .hub-nav { order:3; width:100%; margin-left:0 }
+  .hub-btn.small { padding:6px 8px; font-size:12px }
+  .hub-columns,.settings-nav { display:none }
+  .hub-card { grid-template-columns:minmax(0,1fr) auto; padding:16px }
+  .hub-card:first-of-type { border:0 }
+  .hub-access,.hub-card-actions { grid-column:1/-1 }
+  .hub-access { display:flex; gap:9px; font-size:12px; color:var(--dim) }
+  .hub-access span { flex:none }
+  .hub-card-actions { justify-content:flex-start }
+  .hub-card-actions .wb-menu { margin-left:auto }
+  .hub-card-actions .wb-menu[open] .wb-options { top:auto; bottom:calc(100% + 5px); max-height:48dvh }
+  .hub-filters input,.settings-select { width:100% }
+  .settings-layout { display:block }
+  .settings-select { display:block; margin-bottom:14px; font-size:14px }
+  .hub-config-section { padding:15px }
+  .hub-modal { padding:16px }
+  .hub-toast { max-width:90%; right:5%; bottom:16px }
+}
+@media(max-width:440px) {
+  .hub-top-info .hub-btn:first-of-type { display:none }
+  .hub-top-info { flex-wrap:nowrap }
+  .hub-field input,.hub-field select { font-size:16px }
+  .hub-modal-actions { flex-wrap:wrap }
+}
+
+.hub-config-grid,.hub-field,.settings-layout > *,.config-fold { min-width:0 }
+.hub-config-grid input,.hub-config-grid select { width:100% }
+.hub-modal input,.hub-modal select { min-width:0 }
+.hub-mode-row { min-width:0 }
+.hub-mode { overflow-wrap:anywhere }
+@media(max-width:760px) {
+  .hub-card-actions .wb-menu[open] .wb-options { top:auto; bottom:calc(100% + 4px); max-height:43dvh }
+  .hub-config-grid { grid-template-columns:minmax(0,1fr) }
 }

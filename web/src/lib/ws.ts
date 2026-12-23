@@ -61,6 +61,7 @@ export interface TeamAck { ok: boolean; msg: string; ts: number }
 export type ServerMode = 'lan' | 'wan';
 
 export interface ServerState {
+  workspaceName?: string;
   version: string;
   mode: ServerMode;
   clientIP?: string;
@@ -180,6 +181,7 @@ function normServer(p: any): ServerState {
   const mode: ServerMode = p?.mode === 'wan' ? 'wan' : 'lan';
   return {
     version: String(p?.version || ''),
+    workspaceName: String(p?.workspaceName || ''),
     mode,
     clientIP: p?.clientIP ? String(p.clientIP) : undefined,
     serverTime: Number(p?.serverTime) || Date.now(),
@@ -246,6 +248,10 @@ class Biz {
     };
     this.manualClose = false;
     this.clearTimers();
+    // 换人登录时不沿用上个会话的消息和运行记录。自动重连走 open()。
+    this.state = { ...initial, users: [], chat: [], kanban: [], paste: [], runs: [] };
+    this.runBufs.clear();
+    this.runsDirty = false;
     // 新一轮登录：清空失效标记，避免旧状态影响 UI
     this.state.sessionExpired = false;
     this.state.reconnectAttempt = 0;
