@@ -29,18 +29,18 @@ monaco.editor.defineTheme('workbench', {
 monaco.editor.defineTheme('workbench-ink', {
   base: 'vs-dark', inherit: true,
   rules: [
-    { token: 'comment', foreground: 'A69F8F' }, { token: 'keyword', foreground: 'FF9979' },
-    { token: 'string', foreground: 'D1DB9C' }, { token: 'number', foreground: 'FFCB79' },
-    { token: 'type', foreground: '97CDBD' }, { token: 'delimiter', foreground: 'DFCEBC' },
-    { token: 'identifier', foreground: 'F1E7D8' }, { token:'operator',foreground:'F5C78E' },
+    { token: 'comment', foreground: '938DA5' }, { token: 'keyword', foreground: 'F597DF' },
+    { token: 'string', foreground: 'B7DFA2' }, { token: 'number', foreground: 'FFB678' },
+    { token: 'type', foreground: '82D8E0' }, { token: 'delimiter', foreground: 'D1C9DE' },
+    { token: 'identifier', foreground: 'F4F1FC' }, { token:'operator',foreground:'CAB0FA' },
   ],
   colors: {
-    'editor.background': '#141414', 'editor.foreground': '#EFE7D9', 'editorCursor.foreground': '#FFCF79',
-    'editor.lineHighlightBackground': '#25221E', 'editor.selectionBackground': '#AC783665',
-    'editor.inactiveSelectionBackground': '#735A3F70', 'editorLineNumber.foreground': '#948D80',
-    'editorLineNumber.activeForeground': '#FFDA94', 'editorIndentGuide.background1': '#302E2A',
-    'editorWidget.background': '#201F1D', 'editorWidget.border': '#574833',
-    'editorSuggestWidget.selectedBackground': '#463726', 'editorSuggestWidget.highlightForeground': '#FFD28C',
+    'editor.background': '#100E16', 'editor.foreground': '#EFEAF9', 'editorCursor.foreground': '#FFA2DD',
+    'editor.lineHighlightBackground': '#221E2D', 'editor.selectionBackground': '#A573F95A',
+    'editor.inactiveSelectionBackground': '#87769C50', 'editorLineNumber.foreground': '#9087A1',
+    'editorLineNumber.activeForeground': '#FFA2DD', 'editorIndentGuide.background1': '#302939',
+    'editorWidget.background': '#1B1825', 'editorWidget.border': '#483A58',
+    'editorSuggestWidget.selectedBackground': '#423053', 'editorSuggestWidget.highlightForeground': '#FFA2DD',
   },
 });
 

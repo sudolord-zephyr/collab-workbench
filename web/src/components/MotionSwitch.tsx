@@ -13,7 +13,7 @@ export function MotionSwitch({compact=false}:{compact?:boolean}){
   },[]);
   const label=reduced?'已跟随系统减少动态效果':on?'关闭流光动效':'开启流光动效';
   const ink = useInk();
-  const change = ink ? '切换至星环主题' : '切换至墨金主题';
+  const change = ink ? '切换至星环主题' : '切换至流体主题';
   return <>
     <button type="button" className={'wb-icon art-switch'+(compact?' compact':'')} onClick={toggleArt}
       aria-label={change} title={change}>

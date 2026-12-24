@@ -38,14 +38,17 @@ export function Icon({ name, size = 17 }: { name: Glyph; size?: number }) {
 export function Mark() {
   const id=React.useId().replace(/:/g,'');
   if (useInk()) return <svg className="wb-mark" aria-hidden="true" width="36" height="36" viewBox="0 0 40 40">
-    <defs><linearGradient id={id} x2=".75" y2="1">
-      <stop stopColor="#ffe7aa"/><stop offset=".5" stopColor="#efbe67"/><stop offset="1" stopColor="#b37537"/>
-    </linearGradient></defs>
+    <defs>
+      <linearGradient id={id} x1=".08" y1=".1" x2=".86" y2=".97">
+        <stop stopColor="#8d77ff"/><stop offset=".37" stopColor="#ff6bfb"/>
+        <stop offset=".68" stopColor="#ff709c"/><stop offset="1" stopColor="#ffbe73"/>
+      </linearGradient>
+    </defs>
     <g fill={'url(#'+id+')'}>
-      <path d="M35 24C40 10 27 1 17.1 3.1 7.9 5 2.8 12 3 20.5L1.8 18c.1 8.7 4.6 12.7 7.8 14.8l-3.1-4.6c7.8 9.4 22.6 8.3 28.5-4.2-4.5 16-27 16.1-32.6 1.7L4 31C-7 12.5 8.2-3.3 25.6 1l-2.3.7C37 4 39.9 16 35 24Z"/>
-      <path d="m3 30 10.2-14.5 3.3 3.1L23 8l5.6 11.3L31 17l6 12-6.5-7-2.2 2.1L23 13l-3.1 9.5 2.3-1-6.8 8.4 2.8-7.3-3.5.6-1.4-3L3 30Z"/>
+      <path d="M37 16C32 3 15 2 10 13c-2 4-1 8 2 11C4 21 1 14 8 7 18-3 35 2 37 16Z"/>
+      <path d="M3 24c5 13 22 14 27 3 2-4 1-8-2-11 8 3 11 10 4 17C22 43 5 38 3 24Z"/>
+      <path d="M3 15c-3 14 13 22 21 10 3-5 1-9-1-10 1 8-12 17-20 0ZM37 25C40 11 24 3 16 15c-3 5-1 9 1 10-1-8 12-17 20 0Z"/>
     </g>
-    <circle cx="12" cy="10.8" r="3" fill="#ee563b"/>
   </svg>;
   return <svg aria-hidden="true" className="wb-mark" width="34" height="34" viewBox="0 0 36 36">
     <defs>

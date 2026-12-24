@@ -9,10 +9,10 @@ type Variant = 'cover' | 'banner' | 'cliff' | 'stage';
 type Mode = 'still' | 'liquid' | 'film';
 
 function framing(variant:Variant, w:number, h:number):Frame {
-  if(variant==='banner') return {cx:w/h<2.4 ? .52 : .465,cy:.49,scale:.71};
-  if(variant==='cliff') return {cx:.5,cy:.51,scale:1.24};
-  if(variant==='stage') return {cx:.5,cy:.5,scale:Math.max(1,Math.min(1.68,.94*h/w))};
-  return innerWidth<=880 ? {cx:.5,cy:.36,scale:1.27} : {cx:w/h<1.32 ? .265 : .32,cy:.485,scale:1.1};
+  if(variant==='banner') return {cx:w/h<2.4 ? .59 : .522,cy:.5,scale:w/h<2.4 ? .85 : .73};
+  if(variant==='cliff') return {cx:.56,cy:.51,scale:1.15};
+  if(variant==='stage') return {cx:w/h<.85 ? .55 : .5,cy:.5,scale:Math.max(1,Math.min(1.51,.78*h/w))};
+  return innerWidth<=880 ? {cx:.54,cy:.39,scale:1.18} : {cx:w/h<1.32 ? .305 : .34,cy:.485,scale:1.02};
 }
 
 // Integrate in local time. Hiding, switching themes and leaving the page must
@@ -42,6 +42,11 @@ function animate(el:HTMLDivElement,variant:Variant,fallback:()=>void) {
   };
   const begin=()=>{
     if(!active()||held)return;
+    // A press in the scene draws a vortex at the contact point. Keyboard
+    // and toolbar feedback uses the composition centre.
+    const r=el.getBoundingClientRect();
+    a.cx=pointer<0 ? 0 : (startX-r.left-view.cx*r.width)*view.scale/r.height;
+    a.cy=pointer<0 ? 0 : (view.cy*r.height-startY+r.top)*view.scale/r.height;
     held=true;queued=false;charge=stationary=0;
   };
   const release=()=>{

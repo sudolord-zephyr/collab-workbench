@@ -9,7 +9,7 @@ export function isInk() { return ink; }
 function paintTheme() {
   const root = document.documentElement;
   root.dataset.art = ink ? 'ink' : 'orbit';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', ink ? '#100f0e' : '#090b1b');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', ink ? '#0d0a12' : '#090b1b');
 }
 paintTheme();
 

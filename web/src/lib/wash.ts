@@ -1,7 +1,7 @@
-import { vertex, advectWake, divergence, jacobi, projectWake, field, transport, resolveInk } from './liquidShaders';
+import { vertex, advectWake, divergence, jacobi, projectWake, field, transport, blur, resolveInk } from './liquidShaders';
 
 export type Action = {
-  time: number; dt: number; grip: number; age: number;
+  cx?:number; cy?:number; time: number; dt: number; grip: number; age: number;
   x: number; y: number; fromX: number; fromY: number; dx: number; dy: number; touch: number;
 };
 export type Frame = { cx:number; cy:number; scale:number };
@@ -30,9 +30,9 @@ export function createWash(canvas:HTMLCanvasElement, record=false) {
     if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program)||'Shader link');
     gl.useProgram(program);
     const uniform=(name:string)=>gl.getUniformLocation(program,name);
-    gl.uniform1i(uniform('paper'),0);gl.uniform1i(uniform('flowMap'),1);gl.uniform1i(uniform('paint'),2);
+    gl.uniform1i(uniform('beam'),0);gl.uniform1i(uniform('flowMap'),1);gl.uniform1i(uniform('paint'),2);
     gl.uniform1i(uniform('wake'),3);gl.uniform1i(uniform('pressure'),4);
-    const par=Object.fromEntries('span origin pixel cell wakeGain previous pointer clock stepTime touch grip age fresh'.split(' ').map(k=>[k,uniform(k)]));
+    const par=Object.fromEntries('span origin pixel cell wakeGain previous focus pointer clock stepTime touch grip age fresh'.split(' ').map(k=>[k,uniform(k)]));
     return (target:Target|null,a:Action)=>{
       gl.useProgram(program);
       gl.bindFramebuffer(gl.FRAMEBUFFER,target?.fb??null);
@@ -43,6 +43,7 @@ export function createWash(canvas:HTMLCanvasElement, record=false) {
       gl.uniform2f(par.cell,1/current.w,1/current.h);
       gl.uniform1f(par.wakeGain,Math.min(1,remaining*2));
       gl.uniform2f(par.previous,a.fromX,a.fromY);
+      gl.uniform2f(par.focus,a.cx??0,a.cy??0);
       gl.uniform1f(par.clock,a.time);gl.uniform1f(par.stepTime,a.dt);
       gl.uniform1f(par.grip,a.grip);gl.uniform1f(par.age,a.age);
       gl.uniform1f(par.fresh,first?1:0);gl.uniform1f(par.touch,a.touch);
@@ -50,14 +51,14 @@ export function createWash(canvas:HTMLCanvasElement, record=false) {
       gl.drawArrays(gl.TRIANGLES,0,3);
     };
   };
-  function makeTexture(repeat=false) {
+  function makeTexture() {
     const tex=gl!.createTexture()!;
     gl!.bindTexture(gl!.TEXTURE_2D,tex);
     free.push(()=>gl!.deleteTexture(tex));
     gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_MIN_FILTER,gl!.LINEAR);
     gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_MAG_FILTER,gl!.LINEAR);
-    gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_WRAP_S,repeat?gl!.REPEAT:gl!.CLAMP_TO_EDGE);
-    gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_WRAP_T,repeat?gl!.REPEAT:gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_WRAP_S,gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(gl!.TEXTURE_2D,gl!.TEXTURE_WRAP_T,gl!.CLAMP_TO_EDGE);
     return tex;
   }
   const buffer=():Target=>{
@@ -76,14 +77,7 @@ export function createWash(canvas:HTMLCanvasElement, record=false) {
   const bind=(unit:number,tex:WebGLTexture|null)=>{
     gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);
   };
-  const noise=new Uint8Array(256*256*4);
-  let seed=3129967;
-  for(let i=0;i<noise.length;i++){
-    seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;
-    noise[i]=seed&255;
-  }
-  const paper=makeTexture(true);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,noise);
+  const glow=Array.from({length:5},()=>buffer());
   const velocity=buffer();
   const current=buffer(), predicted=buffer(), pressureA=buffer(), pressureB=buffer();
   let remaining=0;
@@ -102,14 +96,18 @@ export function createWash(canvas:HTMLCanvasElement, record=false) {
       allocate(dst,Math.max(2,Math.round(w*grid)),Math.max(2,Math.round(h*grid)));
     }
     remaining=0;
+    glow.forEach((target,i)=>{
+      const factor=k/Math.pow(2,i+1);
+      allocate(target,Math.max(2,Math.round(w*factor)),Math.max(2,Math.round(h*factor)));
+    });
     for(const dst of [dye,back])allocate(dst,Math.ceil(w*k),Math.ceil(h*k));
     first=true;
   };
   try {
     const impulse=link(advectWake),div=link(divergence),solve=link(jacobi),project=link(projectWake);
-    const velocityPass=link(field),dyePass=link(transport),render=link(resolveInk);
+    const velocityPass=link(field),dyePass=link(transport),blurPass=link(blur),render=link(resolveInk);
     const draw=(action:Action,display=true)=>{
-      bind(0,paper);bind(1,null);bind(2,dye.texture);
+      bind(0,null);bind(1,null);bind(2,dye.texture);
       bind(3,current.texture);bind(4,null);
       if(action.touch!==0)remaining=3.6;
       // No pressure iterations during ambient flow. The last half-second
@@ -132,7 +130,17 @@ export function createWash(canvas:HTMLCanvasElement, record=false) {
       dyePass(back,action);
       const temp=dye;dye=back;back=temp;
       first=false;
-      if(display){bind(2,dye.texture);render(null,action);}
+      if(display){
+        let src=dye;
+        for(const dst of glow){
+          bind(2,src.texture);
+          blurPass(dst,action);
+          src=dst;
+        }
+        bind(0,glow[0].texture);bind(1,glow[2].texture);
+        bind(3,glow[3].texture);bind(4,glow[4].texture);
+        bind(2,dye.texture);render(null,action);
+      }
     };
     return {resize,draw,destroy};
   } catch(err){destroy();throw err;}
