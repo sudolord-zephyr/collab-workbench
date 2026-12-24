@@ -210,7 +210,8 @@ function CreateModal({
           notify('err', '赛题上传失败：' + (e instanceof Error ? e.message : '未知错误'));
         }
       }
-      notify('ok', `工作台「${r.ws.name}」已创建${r.publicUrl ? '，公网地址已就绪' : ''}`);
+      if (r.ws.warning) notify('err', `工作台已创建。${r.ws.warning}`);
+      else notify('ok', `工作台「${r.ws.name}」已创建${r.publicUrl ? '，公网地址已就绪' : ''}`);
       onCreated(r.ws);
     } catch (e) {
       setError(e instanceof Error ? e.message : '创建失败');
@@ -612,14 +613,28 @@ interface CardProps {
   busy: boolean;
   onAction: (id: string, label: string, fn: () => Promise<any>) => void;
   onModal: (m: Modal) => void;
+  onConfigure: () => void;
   notify: (kind: 'ok' | 'err', text: string) => void;
 }
 
 const WorkspaceCard = React.memo(function WorkspaceCard({
-  ws, busy, onAction, onModal, notify,
+  ws, busy, onAction, onModal, onConfigure, notify,
 }: CardProps) {
   const running = ws.status === 'running';
-  const myBusy = busy;
+  const myBusy = busy || !!ws.connecting;
+  const [retryIn, setRetryIn] = React.useState(ws.retryAfter || 0);
+  React.useEffect(() => {
+    const seconds = ws.retryAfter || 0;
+    setRetryIn(seconds);
+    if (!seconds) return;
+    const until = Date.now() + seconds * 1000;
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      setRetryIn(left);
+      if (!left) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [ws.retryAfter]);
 
   const copy = async (text: string, okText: string) => {
     if (await copyText(text)) notify('ok', okText);
@@ -636,14 +651,17 @@ const WorkspaceCard = React.memo(function WorkspaceCard({
   });
 
   const nextMode: WsMode = ws.mode === 'public' ? 'lan' : 'public';
-  const askSwitchMode = () => onModal({
+  const askSwitchMode = (target: WsMode) => onModal({
     type: 'confirm',
-    title: nextMode === 'lan' ? '切换到局域网模式' : '切换到公网模式',
-    body: nextMode === 'lan'
-      ? <>切换后公网地址会失效，队友需要与本机处于同一局域网才能访问「{ws.name}」。确定切换吗？</>
-      : <>切换后会启用公网访问，地址可能变化。确定切换吗？</>,
+    title: target === 'lan' ? '切换到局域网模式' : '切换到公网模式',
+    body: !running ? <>将保存访问方式，下次启动「{ws.name}」时生效。</>
+      : target === 'lan'
+        ? <>切换后公网地址会失效，队友需要与本机处于同一局域网才能访问「{ws.name}」。确定切换吗？</>
+        : ws.quickTunnel
+          ? <>先检查临时隧道，连接成功后工作台会短暂重启。若申请失败，当前服务继续运行。请先保存编辑内容。</>
+          : <>切换后工作台会重启，并使用设置中的直连地址。请先保存编辑内容。</>,
     confirmText: '确认切换',
-    onConfirm: () => { onAction(ws.id, '切换模式', () => api.setMode(ws.id, nextMode)); },
+    onConfirm: () => { onAction(ws.id, '切换模式', () => api.setMode(ws.id, target)); },
   });
 
   const address = memberAddress(ws);
@@ -662,7 +680,7 @@ const WorkspaceCard = React.memo(function WorkspaceCard({
       <div className="hub-access">
         <span><Icon name={ws.mode === 'public' ? 'globe' : 'screen'}/> {ws.mode === 'public' ? '公网' : '局域网'}</span>
         {running && (address ? <button className="hub-url" title={'点击复制 ' + address}
-          onClick={() => copy(address, '地址已复制')}>{address}</button> : <small>{ws.mode === 'lan' ? '未检测到局域网地址' : '等待公网地址…'}</small>)}
+          onClick={() => copy(address, '地址已复制')}>{address}</button> : <small>{ws.mode === 'lan' ? '未检测到局域网地址' : ws.connecting ? '正在连接…' : '公网已断开'}</small>)}
       </div>
       <div className="hub-card-actions">
         {running ? <>
@@ -680,15 +698,25 @@ const WorkspaceCard = React.memo(function WorkspaceCard({
           <button disabled={myBusy} onClick={() => onModal({ type: 'logs', ws })}><Icon name="console"/>日志</button>
           <button onClick={() => copy(ws.dir, '目录路径已复制')} title={ws.dir}><Icon name="folder"/>复制目录路径</button>
           {!running && <button onClick={() => onModal({ type: 'guests', ws })}><Icon name="people"/>访客管理</button>}
-          <button disabled={myBusy || changing} onClick={askSwitchMode}><Icon name="globe"/>
-            {ws.mode === 'public' ? '切到局域网' : '切到公网'}</button>
+          <button disabled={myBusy || changing || (running && nextMode === 'public' && retryIn > 0)}
+            onClick={() => askSwitchMode(nextMode)}><Icon name="globe"/>
+            {ws.mode === 'public' ? '切到局域网' : running && retryIn ? `公网冷却 ${retryIn} 秒` : '切到公网'}</button>
           {running && <button disabled={myBusy} onClick={askStop}><Icon name="minus"/>停止工作台</button>}
           <button className="danger" disabled={myBusy || changing} onClick={() => onModal({ type: 'archive', ws })}>
             <Icon name="folder"/>归档</button>
         </Menu>
       </div>
       {ws.error && <div className="hub-card-error">{ws.error}</div>}
-      {ws.warning && !ws.error && <div className="hub-hint hub-notice">{ws.warning}</div>}
+      {ws.connecting && <div className="hub-hint hub-notice" role="status">正在验证临时隧道，原服务仍可使用…</div>}
+      {ws.warning && !ws.error && running && !ws.connecting && <div className="hub-notice tunnel-status">
+        <span role="status">{ws.warning}</span>
+        {!ws.publicUrl && <>
+          <button className="hub-btn small" disabled={myBusy || retryIn > 0} onClick={() => askSwitchMode('public')}>
+            <Icon name="sync"/>{retryIn ? `${retryIn} 秒后可重试` : '重试公网'}
+          </button>
+          <button className="hub-btn small" onClick={onConfigure}><Icon name="cloud"/>配置服务器</button>
+        </>}
+      </div>}
     </article>
   );
 });
@@ -846,6 +874,7 @@ export default function App() {
     };
   }, [authed, refresh]);
 
+  const configureServer = React.useCallback(() => { setPage('server'); window.scrollTo(0, 0); }, []);
   const closeModal = React.useCallback(() => setModal(null), []);
 
   const onLogin = React.useCallback(async (code: string) => {
@@ -867,11 +896,14 @@ export default function App() {
     setBusy(id);
     try {
       const r = await fn();
-      notify('ok', `${label}成功`);
+      if (r?.ws?.warning) notify('err', r.ws.warning);
+      else if (label === '切换模式' && r?.ws?.status !== 'running') notify('ok', '已保存访问方式，下次启动时生效');
+      else notify('ok', `${label}成功`);
       await refresh();
       return r;
     } catch (e) {
       notify('err', e instanceof Error ? e.message : `${label}失败`);
+      await refresh();
       return null;
     } finally {
       setBusy('');
@@ -1013,6 +1045,7 @@ export default function App() {
                 busy={busy === ws.id}
                 onAction={runAction}
                 onModal={setModal}
+                onConfigure={configureServer}
                 notify={notify}
               />
             ))}

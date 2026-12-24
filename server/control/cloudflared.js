@@ -3,15 +3,16 @@
  *
  * - 二进制优先用 数据\control\bin\cloudflared.exe（首次从 exe 内嵌资源释放）
  * - 启动 `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:<port>`
- * - 从 stdout/stderr 解析 https://[a-z0-9-]+\.trycloudflare\.com（最多等 60s）
+ * - 从 stdout/stderr 解析 https://[a-z0-9-]+\.trycloudflare\.com，连通性验证通过后才能接入工作台
  */
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const childProcess = require('child_process');
+const { createOrigin } = require('./tunnel-origin');
 
-const URL_RE = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
+const URL_RE = /https:\/\/(?!api\.)([a-z0-9-]+)\.trycloudflare\.com(?=[\s/|]|$)/i;
 const MIN_BINARY_BYTES = 10 * 1024 * 1024;
 
 function candidatePaths(dataDir) {
@@ -20,8 +21,6 @@ function candidatePaths(dataDir) {
     path.join(dataDir, 'control', 'bin', 'cloudflared.exe'),
     path.join(path.dirname(process.execPath), 'cloudflared.exe'),
     // pkg 快照内（打包时 tools\bin\cloudflared.exe 作为 assets 内嵌）
-    path.join(__dirname, '..', '..', 'tools', 'bin', 'cloudflared.exe'),
-    // 开发模式：项目内
     path.join(__dirname, '..', '..', 'tools', 'bin', 'cloudflared.exe'),
   ].filter(Boolean);
 }
@@ -65,92 +64,122 @@ function ensureBinary({ dataDir, force = false } = {}) {
   return 'cloudflared'; // 交给 PATH
 }
 
-/**
- * 启动隧道并等待公网地址。
- * @returns {Promise<{url:string, proc:ChildProcess, stop:()=>void}>}
- */
-function startTunnel(opts = {}) {
-  return startTunnelOnce(opts).catch(async (e) => {
-    // 本地 cloudflared 可能是半截/被隔离的文件：清掉重放一次（自愈）
-    if (e && e.code === 'CLOUDFLARED_SUSPECT' && opts.dataDir) {
-      console.warn('[cloudflared] 疑似本地二进制损坏，重新释放后重试一次');
-      ensureBinary({ dataDir: opts.dataDir, force: true });
-      return startTunnelOnce(opts);
-    }
-    throw e;
-  });
+// A short-lived process can be a perfectly healthy client reporting an HTTP
+// error. Re-extract only when the OS actually rejected the binary format.
+function failure(output, code) {
+  if (/(?:status(?: code)?|HTTP(?:\/[\d.]+)?|response code)\s*[:=]?\s*429\b|too many requests|rate limit(?:ed| exceeded)/i.test(output)) {
+    const error = new Error('Cloudflare 暂时限制了新隧道申请（HTTP 429）。');
+    error.code = 'tunnel_rate_limited';
+    error.retryAfter = Number(output.match(/retry-after\s*[:=]\s*(\d+)/i)?.[1] || 0);
+    return error;
+  }
+  if (/no such host|failed to resolve|lookup .*?(?:timeout|server misbehaving)/i.test(output)) {
+    return new Error('无法解析 Cloudflare 地址，请检查 DNS 或网络连接。');
+  }
+  if (/timed? ?out|deadline exceeded|connection (?:reset|refused)|network is unreachable/i.test(output)) {
+    return new Error('无法连接 Cloudflare，请检查网络后重试。');
+  }
+  const status = output.match(/status(?: code)?\s*[:=]?\s*([45]\d\d)\b/i)?.[1];
+  if (status) return new Error('Cloudflare 拒绝了临时隧道申请（HTTP ' + status + '），请稍后重试。');
+  return new Error('公网隧道意外结束（退出码 ' + code + '），可在「日志 → 隧道日志」查看详情。');
 }
 
-function startTunnelOnce({ dataDir, port, logPath, timeoutMs = 60000 }) {
+async function startTunnel(opts) {
+  const origin = await createOrigin();
+  try {
+    let tunnel;
+    try {
+      tunnel = await provision(opts, origin);
+    } catch (err) {
+      if (err.code !== 'ENOEXEC' || opts.signal?.aborted) throw err;
+      ensureBinary({ dataDir: opts.dataDir, force: true });
+      tunnel = await provision(opts, origin);
+    }
+    try {
+      await origin.verify(tunnel.url, tunnel.signal);
+      if (!tunnel.alive) throw new Error('公网隧道在检查期间断开，请重试。');
+      return tunnel;
+    } catch (err) {
+      tunnel.stop();
+      throw err;
+    }
+  } catch (err) {
+    origin.close();
+    throw err;
+  }
+}
+
+function provision({ dataDir, logPath, timeoutMs = 45000, signal }, origin) {
+  signal?.throwIfAborted();
   const binary = ensureBinary({ dataDir });
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
   try {
-    if (fs.statSync(logPath).size > 2 * 1024 * 1024) fs.renameSync(logPath, `${logPath}.1`);
-  } catch { /* ignore */ }
-  const logStream = fs.createWriteStream(logPath, { flags: 'a' });
-  logStream.write(`\n=== ${new Date().toISOString()} cloudflared tunnel -> 127.0.0.1:${port} ===\n`);
+    if (fs.statSync(logPath).size > 2 * 1024 * 1024) fs.renameSync(logPath, logPath + '.1');
+  } catch { /* log not present */ }
+  const log = fs.createWriteStream(logPath, { flags: 'a' });
+  log.on('error', () => {}); // a locked log must not terminate the supervisor
+  log.write('\n=== ' + new Date().toISOString() + ' cloudflared tunnel -> 127.0.0.1:' + origin.port + ' ===\n');
 
   return new Promise((resolve, reject) => {
-    let settled = false;
+    const controller = new AbortController();
     let child;
-    let stopped = false;
-    const startedAt = Date.now();
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      try { child && child.kill && child.kill(); } catch { /* ignore */ }
-      // 必须关掉日志句柄，否则 Windows 上目录改名/删除会 EPERM
-      try { logStream.end(); } catch { /* ignore */ }
+    let ready = false;
+    let output = '';
+    const timer = setTimeout(() => fail(new Error('等待 Cloudflare 分配地址超时，请检查网络后重试。')), timeoutMs);
+    const end = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      controller.abort();
+      if (!log.writableEnded) log.end();
+      if (ready) origin.close();
     };
-    try {
-      child = spawn(binary, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-      });
-    } catch (e) {
-      try { logStream.end(); } catch { /* ignore */ }
-      reject(new Error(`无法启动 cloudflared：${e.message}`));
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      stop();
-      try { logStream.end(); } catch { /* ignore */ }
-      reject(new Error('等待 Cloudflare 地址超时（60 秒）。可能是网络无法访问 api.trycloudflare.com，可改用局域网模式或 frp。'));
-    }, timeoutMs);
-
-    const onData = (buf) => {
-      const s = buf.toString('utf8');
-      try { logStream.write(s); } catch { /* ignore */ }
-      if (settled) return;
-      const m = s.match(URL_RE);
-      if (m) {
-        settled = true;
-        clearTimeout(timer);
-        resolve({ url: m[0], proc: child, stop });
+    function stop() {
+      if (controller.signal.aborted) return;
+      end();
+      if (child && child.exitCode == null && child.signalCode == null) {
+        try { child.kill(); } catch { /* already closed */ }
       }
+    }
+    function fail(err) {
+      stop();
+      reject(err);
+    }
+    function cancel() { fail(new Error('正在关闭工作台，已取消公网连接。')); }
+    function launchError(err) {
+      const problem = new Error('无法启动 cloudflared，请检查程序文件和执行权限（' + (err.code || '未知错误') + '）。');
+      problem.code = err.code;
+      fail(problem);
+    }
+    try {
+      child = childProcess.spawn(binary, ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:' + origin.port], {
+        stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+      });
+    } catch (err) { launchError(err); return; }
+    signal?.addEventListener('abort', cancel, { once: true });
+    const onData = buf => {
+      if (controller.signal.aborted) return;
+      const text = buf.toString('utf8');
+      if (log.writable) log.write(text);
+      if (ready) return;
+      output = (output + text).slice(-16384);
+      const match = output.match(URL_RE);
+      if (!match) return;
+      ready = true;
+      clearTimeout(timer);
+      resolve({
+        url: match[0], proc: child, signal: controller.signal, stop,
+        get alive() { return !controller.signal.aborted && child.exitCode == null && child.signalCode == null; },
+        activate: origin.activate,
+      });
     };
-    child.stdout && child.stdout.on('data', onData);
-    child.stderr && child.stderr.on('data', onData);
-    child.on('error', (e) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      try { logStream.end(); } catch { /* ignore */ }
-      const err = new Error(`cloudflared 启动失败：${e.code || e.message}`);
-      err.code = 'CLOUDFLARED_SUSPECT';
-      reject(err);
-    });
-    child.on('exit', (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      try { logStream.end(); } catch { /* ignore */ }
-      const err = new Error(`cloudflared 提前退出（code=${code}），详见 cloudflared.log`);
-      if (Date.now() - startedAt < 8000) err.code = 'CLOUDFLARED_SUSPECT';
-      reject(err);
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('error', launchError);
+    // close follows stdout/stderr, so the last diagnostic is always available.
+    child.once('close', code => {
+      if (controller.signal.aborted) return;
+      end();
+      if (!ready) reject(failure(output, code));
     });
   });
 }

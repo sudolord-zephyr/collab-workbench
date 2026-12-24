@@ -1,6 +1,6 @@
 {
   "name": "collab-workbench",
-  "version": "2.8.2",
+  "version": "2.8.3",
   "private": true,
   "description": "工作台 · 通用多人实时协作工作台（代码 + 富文本文档，公网/局域网）",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "node server/index.js",
     "build:web": "cd web && npm run build",
     "install:all": "npm install && cd web && npm install",
-    "check": "node --check server/config.js && node --check server/auth.js && node --check server/net.js && node --check server/audit.js && node --check server/trash.js && node --check server/upload.js && node --check server/share.js && node --check server/ws.js && node --check server/collab.js && node --check server/store.js && node --check server/runner.js && node --check server/git.js && node --check server/gueststore.js && node --check server/guestpolicy.js && node --check server/guest.js && node --check server/textfiles.js && node --check server/docs.js && node --check server/index.js && node --check server/control/paths.js && node --check server/control/registry.js && node --check server/control/cloudflared.js && node --check server/control/child.js && node --check server/control/hub.js && node --check server/control/admin-api.js && node --check server/control/cloud-deploy.js && node --check server/control/cloud-bundle.js && node --check server/control/deploy-ssh.js && node --check server/control/cloud-container.js && node --check server/control/cloud-store.js && node --check server/control/sync-scope.js && node --check server/control/sync-plan.js && node --check server/control/cloud-sync.js && node --check server/control/settings.js && node --check server/control/archive-dir.js && node --check server/control/webgzip.js && node --check server/control/supervisor.js && node --check tools/pack/launcher.js",
+    "check": "node --check server/config.js && node --check server/auth.js && node --check server/net.js && node --check server/audit.js && node --check server/trash.js && node --check server/upload.js && node --check server/share.js && node --check server/ws.js && node --check server/collab.js && node --check server/store.js && node --check server/runner.js && node --check server/git.js && node --check server/gueststore.js && node --check server/guestpolicy.js && node --check server/guest.js && node --check server/textfiles.js && node --check server/docs.js && node --check server/index.js && node --check server/control/paths.js && node --check server/control/registry.js && node --check server/control/cloudflared.js && node --check server/control/tunnel-origin.js && node --check server/control/child.js && node --check server/control/hub.js && node --check server/control/admin-api.js && node --check server/control/cloud-deploy.js && node --check server/control/cloud-bundle.js && node --check server/control/deploy-ssh.js && node --check server/control/cloud-container.js && node --check server/control/cloud-store.js && node --check server/control/sync-scope.js && node --check server/control/sync-plan.js && node --check server/control/cloud-sync.js && node --check server/control/settings.js && node --check server/control/archive-dir.js && node --check server/control/webgzip.js && node --check server/control/supervisor.js && node --check tools/pack/launcher.js",
     "build:exe": "node tools/pack/build.mjs",
     "start:hub": "node server/control/supervisor.js"
   },

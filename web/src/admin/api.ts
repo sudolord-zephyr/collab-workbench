@@ -12,6 +12,9 @@ export interface Workspace {
   status: WsStatus;
   error: string;
   warning?: string;
+  connecting?: boolean;
+  retryAfter?: number;
+  quickTunnel?: boolean;
   pid: number | null;
   startedAt: number | null;
   createdAt: string;
@@ -219,7 +222,7 @@ export class ApiError extends Error {
 /** 读接口 / 轮询默认 8s：服务异常时尽快暴露「与服务断开」，避免请求堆积 */
 export const REQUEST_TIMEOUT_MS = 8000;
 /** 启动 / 停止 / 切模式 / 改名：要等子进程与隧道就绪 */
-const ACTION_TIMEOUT_MS = 90_000;
+const ACTION_TIMEOUT_MS = 150_000;
 /** 新建工作台：公网隧道首次约 10~30s */
 const CREATE_TIMEOUT_MS = 180_000;
 /** 归档：停止服务 + 压缩整个目录，大目录可能较久 */

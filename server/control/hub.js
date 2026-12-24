@@ -16,7 +16,7 @@ const os = require('os');
 const { spawn } = require('child_process');
 
 const { Registry, nowIso } = require('./registry');
-const { ensureBinary, startTunnel } = require('./cloudflared');
+const { startTunnel } = require('./cloudflared');
 const gueststore = require('../gueststore');
 const serverSettings = require('./settings');
 const archiveFolders = require('./archive-dir');
@@ -159,30 +159,6 @@ function runCmd(command, args, { timeoutMs = 30 * 60 * 1000, captureStdout = fal
   });
 }
 
-/** 公网地址刚建立时边缘可能还未生效，best-effort 等它可访问（最多 20s，失败不影响） */
-async function waitPublicReady(url, timeoutMs = 20000) {
-  const https = require('https');
-  const http = require('http');
-  const deadline = Date.now() + timeoutMs;
-  const endpoint = String(url || '').replace(/\/+$/, '') + '/healthz';
-  while (Date.now() < deadline) {
-    const ok = await new Promise((resolve) => {
-      try {
-        const lib = endpoint.startsWith('https') ? https : http;
-        const req = lib.get(endpoint, { timeout: 5000 }, (res) => {
-          res.resume();
-          resolve(res.statusCode === 200);
-        });
-        req.on('timeout', () => { req.destroy(); resolve(false); });
-        req.on('error', () => resolve(false));
-      } catch { resolve(false); }
-    });
-    if (ok) return true;
-    await new Promise((r) => setTimeout(r, 1500));
-  }
-  return false;
-}
-
 function diskFreeBytes(p) {
   try {
     const st = fs.statfsSync(p);
@@ -221,6 +197,9 @@ class Hub {
     /** id -> 运行态（不落盘） */
     this.runtime = new Map();
     this.shuttingDown = false;
+    this.tunnelRetryAt = 0;
+    this.tunnelDelay = 0;
+    this.openingTunnel = null;
     this.pidFile = path.join(dataDir, 'control', 'run', 'pids.json');
     /** 端口分配互斥 + 已预留端口（避免并发创建抢同一端口） */
     this._ports = new Set();
@@ -414,7 +393,10 @@ class Hub {
       mode: ws.mode,
       code: ws.code,
       port: ws.port || null,
-      publicUrl: rt.publicUrl || ws.publicUrl || '',
+      publicUrl: rt.status === 'running' ? (rt.publicUrl || '') : '',
+      connecting: !!rt.connecting,
+      quickTunnel: !this.cloud.publicBase,
+      retryAfter: this.cloud.publicBase || rt.publicUrl ? 0 : this._retrySeconds(),
       status: ws.archivedAt ? 'archived' : (rt.status || 'stopped'),
       error: rt.error || '',
       warning: rt.warning || '',
@@ -459,7 +441,8 @@ class Hub {
   /** 访客链接：仅运行中可用；publicUrl 优先，否则局域网 IP + 端口（不能用 127.0.0.1 给老师） */
   _guestLink(ws, rt) {
     if (!ws.port) return '';
-    const pub = rt.publicUrl || ws.publicUrl || '';
+    const pub = rt.publicUrl || '';
+    if (ws.mode === 'public' && !pub) return '';
     if (pub) return `${String(pub).replace(/\/+$/, '')}/guest`;
     const ip = lanIpv4();
     if (!ip) return '';
@@ -673,59 +656,108 @@ class Hub {
     return env;
   }
 
-  async _startTunnel(ws, port) {
-    const logPath = path.join(ws.dir, 'runtime', 'cloudflared.log');
-    const t = await startTunnel({ dataDir: this.dataDir, port, logPath });
-    const rt = this.runtime.get(ws.id);
-    rt.tunnelStop = t.stop;
-    rt.tunnelPid = t.proc.pid;
-    rt.publicUrl = t.url;
-    try {
-      fs.writeFileSync(path.join(ws.dir, 'runtime', 'public-url.txt'), t.url, 'utf8');
-    } catch { /* ignore */ }
-    this._persistPids();
-    return t.url;
+  _retrySeconds() {
+    return Math.max(0, Math.ceil((this.tunnelRetryAt - Date.now()) / 1000));
   }
 
-  async _startChild(ws) {
+  async _openTunnel(ws) {
+    const limited = () => new HubError(
+      'Cloudflare 临时隧道申请被限流（HTTP 429）。工作台将在 ' + this._retrySeconds() + ' 秒后允许重试。',
+      429, 'tunnel_rate_limited'
+    );
+    if (this._retrySeconds()) throw limited();
+    if (this.openingTunnel) throw new HubError('正在为另一个工作台申请临时隧道，请稍后再试。', 409, 'tunnel_busy');
+    const controller = new AbortController();
+    this.openingTunnel = controller;
+    try {
+      const tunnel = await startTunnel({
+        dataDir: this.dataDir, logPath: path.join(ws.dir, 'runtime', 'cloudflared.log'),
+        signal: controller.signal,
+      });
+      this.tunnelDelay = 0;
+      this.tunnelRetryAt = 0;
+      return tunnel;
+    } catch (err) {
+      if (err.code === 'tunnel_rate_limited') {
+        // All quick tunnels use the same outbound IP. Never keep retrying in
+        // the background or try to work around the provider's rate limit.
+        this.tunnelDelay = Math.min(900, Math.max(60, this.tunnelDelay * 2));
+        const seconds = Math.max(this.tunnelDelay, err.retryAfter || 0);
+        this.tunnelRetryAt = Date.now() + seconds * 1000;
+        throw limited();
+      }
+      throw new HubError(err.message || '无法建立临时隧道。', 502, 'tunnel_unavailable');
+    } finally {
+      this.openingTunnel = null;
+    }
+  }
+
+  _attachTunnel(ws, rt, tunnel) {
+    const file = path.join(ws.dir, 'runtime', 'public-url.txt');
+    tunnel.activate(ws.port);
+    try { fs.writeFileSync(file, tunnel.url, 'utf8'); } catch { /* optional */ }
+    tunnel.signal.addEventListener('abort', () => {
+      if (this.runtime.get(ws.id) !== rt || rt.tunnelStop !== tunnel.stop) return;
+      rt.tunnelPid = null;
+      rt.tunnelStop = null;
+      rt.publicUrl = '';
+      try { fs.rmSync(file, { force: true }); } catch { /* optional */ }
+      if (rt.status === 'running' && !this.shuttingDown) {
+        rt.warning = '临时隧道已断开。请重新连接公网，或切回局域网。';
+        this._persistPids();
+      }
+    }, { once: true });
+  }
+
+  async _startChild(ws, prepared = null) {
     const rt = this.runtime.get(ws.id) || {};
     this.runtime.set(ws.id, rt);
     rt.status = 'starting';
     rt.error = '';
     rt.warning = '';
     rt.startedAt = Date.now();
-
     let publicUrl = '';
     let directPublic = false;
+    let tunnel = prepared;
     if (ws.mode === 'public') {
-      const base = this.cloud && this.cloud.publicBase;
-      if (base) {
-        // 云服务器直连：公网地址 = 配置的公网地址 + 工作台端口；不启动 Cloudflare 隧道
+      const base = this.cloud.publicBase;
+      if (base && !prepared) {
         publicUrl = cloudStore.publicUrlFor(base, ws.port);
         directPublic = true;
-        rt.publicUrl = publicUrl;
-        rt.tunnelStop = null;
-        rt.tunnelPid = null;
       } else {
-        // 每次启动都重新建隧道（快速隧道地址本就每次变化）
-        if (rt.tunnelStop) { try { rt.tunnelStop(); } catch { /* ignore */ } }
-        rt.tunnelStop = null;
-        rt.publicUrl = '';
         try {
-          publicUrl = await this._startTunnel(ws, ws.port);
-          ws.publicUrl = publicUrl;
-          this.registry.update(ws.id, { publicUrl });
-        } catch (e) {
-          // 隧道失败自动回退局域网，工作台仍可用
-          rt.warning = e.message;
-          ws.mode = 'lan';
-          ws.publicUrl = '';
+          tunnel = prepared || await this._openTunnel(ws);
+          if (!tunnel.alive) throw new HubError('临时隧道已断开。', 502, 'tunnel_closed');
+          rt.tunnelStop = tunnel.stop;
+          rt.tunnelPid = tunnel.proc.pid;
+          publicUrl = tunnel.url;
+        } catch (err) {
+          if (this.shuttingDown || prepared) throw err;
+          // A new or previously stopped workspace still needs a usable LAN service.
+          rt.warning = this._lanWarning(err);
           this.registry.update(ws.id, { mode: 'lan', publicUrl: '' });
-          publicUrl = '';
+          tunnel = null;
         }
       }
     }
+    if (this.shuttingDown) throw new HubError('工作台正在退出。', 503, 'shutting_down');
 
+    try {
+      await this._launchService(ws, rt, publicUrl, directPublic);
+      if (tunnel) {
+        if (!tunnel.alive) throw new HubError('临时隧道已断开，请重试。', 502, 'tunnel_closed');
+        this._attachTunnel(ws, rt, tunnel);
+      }
+      rt.publicUrl = publicUrl;
+      return publicUrl;
+    } catch (err) {
+      tunnel?.stop();
+      if (rt.status === 'running') await this._stopRuntime(ws);
+      throw err;
+    }
+  }
+
+  async _launchService(ws, rt, publicUrl, directPublic) {
     const env = this._envFor(ws, ws.port, publicUrl, { direct: directPublic });
     const logPath = path.join(ws.dir, 'runtime', 'server.log');
     let child;
@@ -763,13 +795,9 @@ class Hub {
     }
     rt.status = 'running';
     rt.startedAt = Date.now();
-    if (publicUrl && !directPublic) {
-      // 公网就绪校验放后台，不阻塞创建/启动请求（最长 20s 只影响 warning）
-      this._verifyPublicLater(ws, rt, publicUrl);
-    }
     child.on('exit', (code) => {
       const cur = this.runtime.get(ws.id);
-      if (!cur || this.shuttingDown) return;
+      if (cur !== rt || cur.child !== child || this.shuttingDown) return;
       if (cur.status === 'stopping' || cur.status === 'stopped') return;
       // 子进程意外退出：隧道必须一起收掉，否则公网地址会指向死服务
       if (cur.tunnelStop) { try { cur.tunnelStop(); } catch { /* ignore */ } }
@@ -783,16 +811,6 @@ class Hub {
       this._persistPids();
     });
     this._persistPids();
-    return publicUrl;
-  }
-
-  /** 后台确认公网边缘是否已生效（仅更新 warning） */
-  _verifyPublicLater(ws, rt, publicUrl) {
-    waitPublicReady(publicUrl, 20000).then((ready) => {
-      const cur = this.runtime.get(ws.id);
-      if (!cur || cur !== rt) return;
-      if (!ready) cur.warning = '公网地址已生成，但边缘节点可能还需几秒生效';
-    }).catch(() => { /* ignore */ });
   }
 
   async _stopRuntime(ws) {
@@ -944,30 +962,71 @@ class Hub {
     });
   }
 
+  _lanWarning(err) {
+    return (err.code === 'tunnel_rate_limited' ? 'Cloudflare 临时隧道申请被限流（HTTP 429）。' : err.message) +
+      '局域网仍可使用。';
+  }
+
   async setMode(id, mode) {
     const ws = this.registry.get(id);
     if (!ws) throw new HubError('工作台不存在', 404, 'not_found');
     if (ws.archivedAt) throw new HubError('工作台已归档', 409, 'archived');
     const target = mode === 'lan' ? 'lan' : 'public';
     return this._withBusy(id, '切换模式', async () => {
-      if (ws.mode === target && this.runtime.get(id)?.status === 'running') {
+      const rt = this.runtime.get(id);
+      if (rt?.status !== 'running') {
+        this.registry.update(id, { mode: target, publicUrl: '' });
+        if (rt) rt.warning = '';
         return { ws: this._baseWsInfo(ws) };
       }
-      const running = this.runtime.get(id)?.status === 'running';
-      if (running) await this._stopRuntime(ws);
-      ws.mode = target;
-      ws.publicUrl = '';
-      this.registry.update(id, { mode: target, publicUrl: '' });
-      if (running) {
-        ws.port = await this._allocPort(ws);
-        this.registry.update(id, { port: ws.port });
-        this.runtime.set(id, { status: 'starting', error: '', publicUrl: '' });
+      if (ws.mode === target && (target === 'lan' || rt.publicUrl)) {
+        return { ws: this._baseWsInfo(ws) };
+      }
+
+      let prepared = null;
+      if (target === 'public' && !this.cloud.publicBase) {
+        // Verify the isolated origin first, while the existing LAN server
+        // and its WebSockets continue serving the original workspace.
+        rt.connecting = true;
+        rt.warning = '';
         try {
-          await this._startChild(ws);
-        } catch (e) {
-          this._releasePort(ws.port);
-          throw e;
+          prepared = await this._openTunnel(ws);
+          if (this.shuttingDown || rt.status !== 'running' || !prepared.alive) {
+            prepared.stop();
+            throw new HubError('连接状态已变化，请重新检查工作台。', 409, 'tunnel_closed');
+          }
+        } catch (err) {
+          rt.warning = ws.mode === 'lan' ? this._lanWarning(err)
+            : err.code === 'tunnel_rate_limited' ? 'Cloudflare 暂时限制了公网重连（HTTP 429）。' : '公网重连失败。' + err.message;
+          throw err;
+        } finally {
+          rt.connecting = false;
         }
+      }
+
+      const restart = async (next, tunnel = null) => {
+        if (this.shuttingDown) throw new HubError('工作台正在退出。', 503, 'shutting_down');
+        ws.port = await this._allocPort(ws);
+        this.registry.update(id, { mode: next, publicUrl: '', port: ws.port });
+        this.runtime.set(id, { status: 'starting', error: '', publicUrl: '' });
+        await this._startChild(ws, tunnel);
+      };
+      try {
+        await this._stopRuntime(ws);
+        await restart(target, prepared);
+      } catch (err) {
+        prepared?.stop();
+        await this._stopRuntime(ws);
+        if (this.shuttingDown || target !== 'public') throw err;
+        // The new child may fail even after a successful tunnel handshake.
+        try {
+          await restart('lan');
+          this.runtime.get(id).warning = '公网服务启动失败，已恢复局域网。';
+        } catch (rollback) {
+          this._releasePort(ws.port);
+          throw rollback;
+        }
+        throw new HubError('公网服务启动失败，已恢复局域网。' + err.message, 502, 'public_start_failed');
       }
       return { ws: this._baseWsInfo(ws) };
     });
@@ -1182,6 +1241,7 @@ class Hub {
 
   async shutdown() {
     this.shuttingDown = true;
+    this.openingTunnel?.abort();
     // 并行停止（原实现串行，窗口关闭时 2s 兜底会抢跑，留下子进程和公网隧道）
     const tasks = [];
     for (const [id, rt] of this.runtime) {

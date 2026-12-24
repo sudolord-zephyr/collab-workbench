@@ -10,6 +10,7 @@
 
 ## 功能特性
 
+- **v2.8.3 公网切换** 切换前会验证临时隧道。Cloudflare 返回 HTTP 429 时保留局域网连接，倒计时结束后可手动重试。[下载 Windows 版](https://github.com/sudolord-zephyr/collab-workbench/releases/latest) · [更新说明](docs/更新说明-v2.8.3.md)
 - **v2.8.2 归档文件夹** 在「设置 → 归档文件夹」浏览管理主机上的目录，或粘贴完整路径。保存后下次归档生效，原有压缩包留在原处。详见[更新说明](docs/更新说明-v2.8.2.md)。
 - **v2.8.1 Fluids** 流体主题使用 Pavel Dobryakov 的 WebGL Fluid Simulation 及 rocksdanister 的 Lively 适配版。移动鼠标即可搅动彩色光带。详见[更新说明](docs/更新说明-v2.8.1.md)和[第三方 MIT 授权](web/public/licenses/Fluids.txt)。
 - **v2.8.0 流体** 深色背景上，粉紫和橙红的光带会随指针翻卷。长按画面聚光，松手后向外扩散。也可以用画笔按钮切换到星环。详见[更新说明](docs/更新说明-v2.8.0.md)。
