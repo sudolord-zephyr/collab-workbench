@@ -16,6 +16,7 @@ const os = require('os');
 const express = require('express');
 const multer = require('multer');
 const serverSettings = require('./settings');
+const archiveFolders = require('./archive-dir');
 const syncScope = require('./sync-scope');
 const cloudStore = require('./cloud-store');
 const { createCloudSync } = require('./cloud-sync');
@@ -206,6 +207,8 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
         dataDir,
         root: hub.root,
         archiveDir: hub.archiveDir,
+        defaultArchiveDir: hub.defaultArchiveDir,
+        archiveFree: st.archiveFree,
         competitionRoot: hub.competitionRoot,
         rootFallback: !!st.rootFallback,
         node: process.version,
@@ -222,6 +225,24 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
       defaults: serverSettings.defaults(),
       ranges: serverSettings.ranges(),
     });
+  });
+
+  router.post('/settings/archive/browse', requireAdmin, ah(async (req, res) => {
+    try {
+      const listing = await archiveFolders.browse(req.body?.dir);
+      res.json({ ok: true, ...listing });
+    } catch (e) {
+      res.status(400).json({ ok: false, msg: e.message });
+    }
+  }));
+
+  router.post('/settings/archive', requireAdmin, (req, res) => {
+    try {
+      const result = hub.setArchiveDir(req.body?.archiveDir);
+      res.json({ ok: true, ...result });
+    } catch (e) {
+      res.status(400).json({ ok: false, msg: e.message });
+    }
   });
 
   router.post('/settings', requireAdmin, (req, res) => {
@@ -357,7 +378,7 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
   }));
 
   router.post('/workspaces/:id/archive', requireAdmin, ah(async (req, res) => {
-    const r = await hub.archive(req.params.id);
+    const r = await hub.archive(req.params.id, req.body?.archiveDir);
     res.json({ ok: true, ...r });
   }));
 

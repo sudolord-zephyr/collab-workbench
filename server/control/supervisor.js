@@ -63,7 +63,7 @@ function printHelp() {
   --control-port <端口>   管理页端口（默认 8080，仅本机 127.0.0.1）
   --root <目录>           工作台根目录（默认 D:\\Projects\\工作台\\工作区）
   --data <目录>           管家数据目录（默认 exe 同级的「数据」）
-  --archive-dir <目录>    归档 zip 存放目录（默认 D:\\Projects\\工作台\\归档）
+  --archive-dir <目录>    归档默认目录，设置页可更改（默认 D:\\Projects\\工作台\\归档）
   --no-open               不自动打开浏览器
   -h, --help              显示帮助
 
@@ -202,17 +202,7 @@ async function main() {
     rootFallback = true;
   }
 
-  /* 归档目录（默认 D:\\Projects\\工作台\\归档；不可写时本次临时降级到「数据\\归档」） */
-  let archiveDir = paths.resolveArchiveDir(args.archiveDir || '');
-  if (!paths.ensureWritableDir(archiveDir).ok) {
-    const fb = path.join(dataDir, '归档');
-    if (paths.ensureWritableDir(fb).ok) {
-      console.warn(`[提示] 归档目录不可写：${archiveDir}，本次临时使用：${fb}`);
-      archiveDir = fb;
-    } else {
-      console.warn(`[提示] 归档目录不可写：${archiveDir}，归档功能可能失败`);
-    }
-  }
+  const archiveDir = paths.resolveArchiveDir(args.archiveDir);
 
   /* 单实例锁：避免两份管家共用注册表/工作台目录（第二份只负责打开管理页） */
   const lockFile = lockPath(dataDir);
@@ -245,6 +235,17 @@ async function main() {
 
   /* 管家实例 */
   const hub = new Hub({ dataDir, root, archiveDir, controlUrl: `http://127.0.0.1:${preferredPort}`, competitionRoot: paths.resolveCompetitionRoot() });
+  /* 归档目录（默认 D:\\Projects\\工作台\\归档；不可写时本次临时降级到「数据\\归档」） */
+  if (hub.archiveDir === archiveDir && !paths.ensureWritableDir(archiveDir).ok) {
+    const fb = path.join(dataDir, '归档');
+    if (paths.ensureWritableDir(fb).ok) {
+      console.warn(`[提示] 归档目录不可写：${archiveDir}，本次临时使用：${fb}`);
+      hub.archiveDir = fb;
+    } else {
+      console.warn(`[提示] 归档目录不可写：${archiveDir}，归档功能可能失败`);
+    }
+  }
+
   hub.rootFallback = rootFallback;
   const initResult = hub.init();
   if (rootFallback) {
@@ -341,7 +342,7 @@ async function main() {
   console.log(`  管理口令 → ${api.adminCode}   （${api.adminCodeFile}）`);
   console.log(`  工作台根 → ${root}`);
   console.log(`  管家数据 → ${dataDir}`);
-  console.log(`  归档目录 → ${archiveDir}`);
+  console.log(`  归档目录 → ${hub.archiveDir}`);
   console.log(`  已有工作台 → ${wsCount} 个（不自动启动，在管理页点「启动」）`);
   console.log('');
   console.log('  关闭本窗口即停止所有工作台服务；各工作台数据在各自的文件夹里。');

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 工作台 v2.8.1 · 独立验收 E2E 测试
+ * 工作台 v2.8.2 · 独立验收 E2E 测试
  * ---------------------------------------------------------------------------
  * 运行：node tests/e2e.mjs          （项目根目录）
  * 退出码：0 = 全部通过；1 = 存在 FAIL 或测试执行异常
@@ -364,11 +364,11 @@ async function runBasicTests(srv) {
     assert(/text\/plain/.test(r.headers.get('content-type') || ''), `content-type=${r.headers.get('content-type')}`);
   });
 
-  await test('/api/server/info version=2.8.1 / needsLogin / features', async () => {
+  await test('/api/server/info version=2.8.2 / needsLogin / features', async () => {
     const r = await req(srv.base, 'GET', '/api/server/info');
     eq(r.status, 200, 'status');
     assert(r.data && r.data.ok === true, 'ok 应为 true');
-    eq(r.data.version, '2.8.1', 'version');
+    eq(r.data.version, '2.8.2', 'version');
     eq(r.data.needsLogin, true, 'needsLogin');
     eq(r.data.mode, 'lan', 'mode（未设置 MW_PUBLIC_URL）');
     eq(r.data.tls, false, 'tls');
@@ -450,7 +450,7 @@ async function runAuthTests(srv, ctx) {
     eq(r.status, 200, 'status');
     eq(r.data.user.name, '验收A', 'user.name');
     eq(r.data.net.mode, 'lan', 'net.mode');
-    eq(r.data.net.version, '2.8.1', 'net.version');
+    eq(r.data.net.version, '2.8.2', 'net.version');
   });
 
   await test('x-mw-token 头亦可鉴权', async () => {
@@ -504,7 +504,7 @@ async function runNetAndShareSecurityTests(srv, ctx) {
   await test('/api/net/info 字段完整（mode/lanUrls/upload.chunkMb/share.smb/limits）', async () => {
     const r = await req(srv.base, 'GET', '/api/net/info', { token: ctx.tokenA });
     eq(r.status, 200, 'status');
-    eq(r.data.version, '2.8.1', 'version');
+    eq(r.data.version, '2.8.2', 'version');
     eq(r.data.mode, 'lan', 'mode');
     assert(Array.isArray(r.data.lanUrls), 'lanUrls 应为数组');
     eq(r.data.upload.chunkMb, 1, 'upload.chunkMb（MW_CHUNK_MB=1）');
@@ -592,7 +592,7 @@ async function runWsTests(srv, ctx) {
     eq(order[0], 'snapshot', '首个业务帧应为 snapshot');
     eq(order[1], 'hello', '第二个业务帧应为 hello');
     assert(snap.payload, 'snapshot.payload 应存在');
-    assert(hello.payload && hello.payload.version === '2.8.1', `hello.version=${hello.payload && hello.payload.version}`);
+    assert(hello.payload && hello.payload.version === '2.8.2', `hello.version=${hello.payload && hello.payload.version}`);
   });
 
   await test('snapshot 含旧字段 chat/kanban/timer/paste/users/me 与 server 元信息', async () => {
@@ -600,7 +600,7 @@ async function runWsTests(srv, ctx) {
     const p = snap.payload;
     for (const k of ['chat', 'kanban', 'timer', 'paste', 'users', 'me', 'server']) assert(k in p, `snapshot 缺少 ${k}`);
     eq(p.me.nick, '验收A', 'me.nick（以 token 为准）');
-    eq(p.server.version, '2.8.1', 'server.version');
+    eq(p.server.version, '2.8.2', 'server.version');
     eq(p.server.mode, 'lan', 'server.mode');
     assert(typeof p.server.clientIP === 'string' && p.server.clientIP.length > 0, 'server.clientIP');
   });
@@ -1040,7 +1040,7 @@ async function runLanTests(srv) {
     const r = await req(srv.base, 'GET', '/api/server/info');
     eq(r.status, 200, 'status');
     eq(r.data.mode, 'lan', 'mode');
-    eq(r.data.version, '2.8.1', 'version');
+    eq(r.data.version, '2.8.2', 'version');
   });
 
   let ws = null;
@@ -2617,7 +2617,7 @@ function printSummary(failCount) {
 }
 
 async function main() {
-  log('工作台 v2.8.1 独立验收 E2E 测试');
+  log('工作台 v2.8.2 独立验收 E2E 测试');
   log(`项目根: ${ROOT}`);
   log(`临时目录: ${TMP_ROOT}`);
   log(`Node: ${process.version} / ${process.platform}`);

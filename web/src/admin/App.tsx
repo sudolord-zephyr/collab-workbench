@@ -353,7 +353,7 @@ function ArchiveModal({ ws, archiveDir, onClose, onDone, notify }: {
     setError('');
     setStep('正在停止工作台…');
     try {
-      const r = await api.archive(ws.id);
+      const r = await api.archive(ws.id, archiveDir);
       notify('ok', `已归档到 ${r.zipPath}`);
       onDone();
     } catch (e) {
@@ -371,7 +371,7 @@ function ArchiveModal({ ws, archiveDir, onClose, onDone, notify }: {
         只保留压缩包。操作不可撤销，请确认队友已保存工作。
       </div>
       <div className="hub-kv">
-        <div><span>目标压缩包</span><code>{archiveDir}\{ws.name}_归档_日期.zip</code></div>
+        <div><span>目标压缩包</span><code>{archiveDir}{/[\\/]$/.test(archiveDir) ? '' : archiveDir.includes('\\') ? '\\' : '/'}{ws.name}_归档_日期.zip</code></div>
         <div><span>工作台目录</span><code>{ws.dir}</code></div>
       </div>
       {error && <div className="hub-error">{error}</div>}
@@ -959,7 +959,11 @@ export default function App() {
 
       <main className="hub-main">
         {page === 'server' ? (
-          <ServerConfig notify={notify} workspaces={state?.workspaces ?? []} />
+          <ServerConfig notify={notify} workspaces={state?.workspaces ?? []}
+            onArchiveSaved={({archiveDir,archiveFree}) => {
+              stateJson.current = '';
+              setState(prev => prev && { ...prev, archiveDir, archiveFree });
+            }} />
         ) : (
           <>
         <div className="hub-section-head orbit-hero">
@@ -1033,6 +1037,7 @@ export default function App() {
                   <div>
                     <b>{ws.name}</b>
                     <div className="hub-hint">{ws.archivedAt ? new Date(ws.archivedAt).toLocaleString() : ''}</div>
+                    {ws.archiveZip && <code>{ws.archiveZip}</code>}
                   </div>
                   <div className="hub-archive-actions">
                     <button className="hub-btn small" onClick={() => setModal({

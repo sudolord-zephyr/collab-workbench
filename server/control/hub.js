@@ -19,6 +19,7 @@ const { Registry, nowIso } = require('./registry');
 const { ensureBinary, startTunnel } = require('./cloudflared');
 const gueststore = require('../gueststore');
 const serverSettings = require('./settings');
+const archiveFolders = require('./archive-dir');
 const cloudStore = require('./cloud-store');
 const {
   spawnChild, killTree, isAlive, pidMatchesImage, selfImageName, waitSpawn,
@@ -187,7 +188,7 @@ function diskFreeBytes(p) {
     const st = fs.statfsSync(p);
     return Number(st.bavail) * Number(st.bsize);
   } catch {
-    return 0;
+    return -1;
   }
 }
 
@@ -207,7 +208,8 @@ class Hub {
   constructor({ dataDir, root, archiveDir, controlUrl = '', competitionRoot = '' }) {
     this.dataDir = dataDir;
     this.root = root;
-    this.archiveDir = archiveDir;
+    this.defaultArchiveDir = archiveDir;
+    this.archiveDir = archiveFolders.load(dataDir) || archiveDir;
     this.controlUrl = controlUrl;
     // 比赛型工作台根（默认与默认工作台根同级的「题」目录）
     this.competitionRoot = competitionRoot ? path.resolve(competitionRoot) : path.join(path.dirname(root), '题');
@@ -231,6 +233,13 @@ class Hub {
     this.serverSettings = serverSettings.load(this.dataDir);
     /** 云服务器 / 公网地址 / 云同步配置（cloud.json） */
     this.cloud = cloudStore.load(this.dataDir);
+  }
+
+  setArchiveDir(value) {
+    const dir = archiveFolders.prepare(this, value, true);
+    archiveFolders.save(this.dataDir, dir === this.defaultArchiveDir ? '' : dir);
+    this.archiveDir = dir;
+    return { archiveDir: dir, archiveFree: diskFreeBytes(dir) };
   }
 
   getServerSettings() {
@@ -1004,17 +1013,19 @@ class Hub {
   }
 
   /** 归档：停服 → 文件夹加 _归档 → zip 到归档目录 → 校验 → 删除文件夹 */
-  async archive(id) {
+  async archive(id, expectedDir) {
     const ws = this.registry.get(id);
     if (!ws) throw new HubError('工作台不存在', 404, 'not_found');
     if (ws.archivedAt) throw new HubError('工作台已归档', 409, 'archived');
     return this._withBusy(id, '归档', async () => {
-      const wasRunning = this.runtime.get(id)?.status === 'running';
-      if (wasRunning) await this._stopRuntime(ws);
-
-      let archiveDir = this.archiveDir;
+      // Snapshot the destination before any await. Refuse stale confirmations
+      // and check that the disk is still present before stopping a live service.
+      const archiveDir = this.archiveDir;
+      if (expectedDir != null && expectedDir !== archiveDir) {
+        throw new HubError('归档位置已更改，请关闭后重新确认归档。', 409, 'archive_changed');
+      }
       try {
-        fs.mkdirSync(archiveDir, { recursive: true });
+        archiveFolders.prepare(this, archiveDir, archiveDir === this.defaultArchiveDir);
       } catch (e) {
         throw new HubError(`归档目录不可用：${archiveDir}（${e.code || e.message}）`, 500, 'archive_unavailable');
       }
@@ -1029,13 +1040,18 @@ class Hub {
       const size = await sizeOfDirAsync(ws.dir);
       const need = Math.ceil(size * 1.2);
       const free = diskFreeBytes(archiveDir);
-      if (free > 0 && free < need) {
+      if (free >= 0 && free < need) {
         throw new HubError(`归档盘空间不足：需要约 ${(need / 1024 / 1024).toFixed(0)} MB，剩余 ${(free / 1024 / 1024).toFixed(0)} MB`, 500, 'no_space');
       }
 
-      await renameWithRetry(ws.dir, target);
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
       const zipPath = path.join(archiveDir, `${archivedName}_${stamp}.zip`);
+
+      if (fs.existsSync(zipPath)) {
+        throw new HubError('目标压缩包已存在，请稍后重试或选择其他归档文件夹。', 409, 'archive_exists');
+      }
+      if (this.runtime.get(id)?.status === 'running') await this._stopRuntime(ws);
+      await renameWithRetry(ws.dir, target);
 
       const restore = async () => {
         try {

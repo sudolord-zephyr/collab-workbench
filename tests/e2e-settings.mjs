@@ -102,6 +102,35 @@ async function main() {
       !!s0.json?.info?.root && !!s0.json?.info?.archiveDir && !!s0.json?.info?.dataDir
       && typeof s0.json?.info?.cloudflared?.present === 'boolean'
       && Array.isArray(s0.json?.info?.lanIps));
+    // 归档目录在管家进程内生效，独立于子进程默认参数。
+    const folderApi = '/api/admin/settings/archive';
+    const saveDir = archiveDir => req(folderApi, { method: 'POST', cookie, body: { archiveDir } });
+    const browse = dir => req(folderApi + '/browse', { method: 'POST', cookie, body: { dir } });
+    const destination = path.join(TMP, '归档 成品', '小组 A');
+    ok('默认归档位置沿用启动参数', s0.json.info.defaultArchiveDir === ARCHIVE && s0.json.info.archiveDir === ARCHIVE);
+    ok('浏览文件夹需管理员登录', (await req(folderApi + '/browse', { method: 'POST', body: { dir: TMP } })).status === 401);
+    ok('修改归档位置需管理员登录', (await req(folderApi, { method: 'POST', body: { archiveDir: destination } })).status === 401);
+    const ordinary = path.join(TMP, '文档.txt');
+    fs.writeFileSync(ordinary, 'test');
+    const listing = await browse(TMP);
+    ok('选择器返回上级和目录，过滤普通文件', listing.json?.parent === path.dirname(TMP) &&
+      listing.json?.folders?.some(item => item.path === ARCHIVE) && !listing.json.folders.some(item => item.path === ordinary));
+    ok('选择器拒绝相对路径', (await browse('../')).status === 400);
+    ok('不接受空位置、相对路径、普通文件', (await saveDir('')).status === 400 &&
+      (await saveDir('relative')).status === 400 && (await saveDir(ordinary)).status === 400);
+    const unsafe = path.join(WSROOT, '项目', '归档');
+    ok('工作区和控制目录不可选，校验前不创建', (await saveDir(unsafe)).status === 400 &&
+      !fs.existsSync(unsafe) && (await saveDir(path.join(DATA, 'control'))).status === 400);
+    const alias = path.join(TMP,'工作区别名');
+    fs.symlinkSync(WSROOT, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    ok('通过目录联接也不能把归档写进工作区', (await saveDir(path.join(alias, '归档'))).status === 400 &&
+      !fs.existsSync(path.join(WSROOT, '归档')));
+    const updated = await saveDir(destination);
+    ok('保存时创建中文多级目录，试写后无残留', updated.json?.archiveDir === destination &&
+      fs.existsSync(destination) && fs.readdirSync(destination).length === 0,updated.text.slice(0,150));
+    ok('状态立即切换，失败时保留已保存目录', (await saveDir(ordinary)).status === 400 &&
+      (await req('/api/admin/state',{cookie})).json?.archiveDir === destination);
+
     ok('非法范围 400', (await req('/api/admin/settings', { method: 'POST', cookie, body: { settings: { runTimeoutSec: 0 } } })).status === 400);
     ok('非法枚举 400', (await req('/api/admin/settings', { method: 'POST', cookie, body: { settings: { runPolicy: 'everyone' } } })).status === 400);
     ok('非法数字 400', (await req('/api/admin/settings', { method: 'POST', cookie, body: { settings: { runConcurrency: 'abc' } } })).status === 400);
@@ -138,7 +167,17 @@ async function main() {
           ok('Token 有效期=12 小时', Math.round((p.exp - p.iat) / 3600000) === 12, String(p.exp - p.iat));
         } catch { ok('Token 有效期=12 小时', false); }
       }
-      await req(`/api/admin/workspaces/${ws.id}/stop`, { method: 'POST', cookie });
+      const confirmArchive = archiveDir => req('/api/admin/workspaces/' + ws.id + '/archive', {
+        method: 'POST', cookie, body: { archiveDir },
+      });
+      const stale = await confirmArchive(ARCHIVE);
+      ok('旧页面确认的目录已过期时拒绝归档', stale.status === 409 && stale.json?.code === 'archive_changed');
+      fs.renameSync(destination, destination + '-offline');
+      const missing = await confirmArchive(destination);
+      const alive = await req('/api/admin/state', {cookie});
+      ok('目标离线时不停止正在运行的工作台', missing.json?.code === 'archive_unavailable' &&
+        alive.json?.workspaces?.find(w => w.id === ws.id)?.status === 'running' && !fs.existsSync(destination));
+      fs.renameSync(destination + '-offline', destination);
     }
 
     // 修改管理口令
@@ -162,6 +201,20 @@ async function main() {
     const s2 = await req('/api/admin/settings', { cookie: cookie3 });
     const got2 = s2.json?.settings || {};
     ok('重启后设置仍在', Object.keys(wanted).every((k) => String(got2[k]) === String(wanted[k])), JSON.stringify(got2));
+    ok('归档路径重启后保持，独立于默认参数', s2.json?.info?.archiveDir === destination);
+    if (ws) {
+      const arch = await req('/api/admin/workspaces/' + ws.id + '/archive', {
+        method: 'POST', cookie: cookie3, body: {archiveDir: destination},
+      });
+      const zip = arch.json?.zipPath;
+      ok('实际压缩包写入新目录', !!zip && path.dirname(zip) === destination && fs.statSync(zip).size > 0,
+        arch.text.slice(0,160));
+      const reset = await req(folderApi, {method:'POST',cookie:cookie3,body:{archiveDir:ARCHIVE}});
+      const after = await req('/api/admin/state', {cookie:cookie3});
+      ok('恢复默认保留原有压缩包与记录', reset.json?.archiveDir === ARCHIVE &&
+        after.json?.archiveDir === ARCHIVE && !!zip && fs.existsSync(zip) &&
+        after.json.archived.find(w=>w.id===ws.id)?.archiveZip === zip);
+    }
     void cookie2;
   } finally {
     try { supervisor && supervisor.kill(); } catch { /* ignore */ }

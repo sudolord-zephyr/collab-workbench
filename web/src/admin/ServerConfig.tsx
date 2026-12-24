@@ -9,12 +9,14 @@
 import { Icon, type Glyph } from '../components/Icon';
 import React from 'react';
 import CloudSetup from './CloudSetup';
+import ArchiveFolder from './ArchiveFolder';
 import {
-  api, fmtBytes, Workspace, CloudConfig, CloudStatus, CloudTestResponse, ServerInfo, ServerSettings, ServerSettingsResponse,
+  api, fmtBytes, ArchiveLocation, Workspace, CloudConfig, CloudStatus, CloudTestResponse, ServerInfo, ServerSettings, ServerSettingsResponse,
 } from './api';
 
 interface Props {
   workspaces: Workspace[];
+  onArchiveSaved: (next: ArchiveLocation) => void;
   notify: (kind: 'ok' | 'err', text: string) => void;
 }
 
@@ -174,11 +176,12 @@ function fmtTime(ms?: number): string {
 const sections: { title: string; icon: Glyph }[] = [
   { title: '配置服务器', icon: 'cloud' },
   { title: '云同步', icon: 'sync' }, { title: '公网访问', icon: 'globe' },
-  { title: '服务器信息', icon: 'server' }, { title: '全局默认参数', icon: 'settings' },
+  { title: '服务器信息', icon: 'server' }, { title: '归档文件夹', icon: 'folder' },
+  { title: '全局默认参数', icon: 'settings' },
   { title: '管理口令', icon: 'lock' },
 ];
 
-export default function ServerConfig({ notify, workspaces }: Props) {
+export default function ServerConfig({ notify, workspaces, onArchiveSaved }: Props) {
   const [data, setData] = React.useState<ServerSettingsResponse | null>(null);
   const [form, setForm] = React.useState<FormState>(() => emptyForm());
   const [loading, setLoading] = React.useState(true);
@@ -625,7 +628,10 @@ export default function ServerConfig({ notify, workspaces }: Props) {
           <div><span>进程</span><b>PID {info.pid} · {info.platform} · Node {info.node}</b></div>
           <div><span>已运行</span><b>{fmtUptime(info.uptimeSec)}</b></div>
           <div className="wide"><span>工作台根目录</span><code>{info.root}</code></div>
-          <div className="wide"><span>归档目录</span><code>{info.archiveDir}</code></div>
+          <div className="wide">
+            <span>归档目录<button className="archive-edit" onClick={() => changeSection(4)}>更改</button></span>
+            <code>{info.archiveDir}</code>
+          </div>
           {info.competitionRoot && (
             <div className="wide"><span>材料根目录</span><code>{info.competitionRoot}</code></div>
           )}
@@ -645,7 +651,12 @@ export default function ServerConfig({ notify, workspaces }: Props) {
         </div>
       </section>
 
-      <section className="hub-config-section" hidden={section !== 4}>
+      {section === 4 && <ArchiveFolder key={info.archiveDir} info={info} onSaved={next => {
+        setData(prev => prev && { ...prev, info: { ...prev.info, ...next } });
+        onArchiveSaved(next);
+        notify('ok', '归档位置已保存，下次归档生效');
+      }}/>}
+      <section className="hub-config-section" hidden={section !== 5}>
         <div className="hub-hint">
           留空或选择「自动」表示不覆盖程序默认值；保存后只影响之后新建或重启的工作台。
         </div>
@@ -699,7 +710,7 @@ export default function ServerConfig({ notify, workspaces }: Props) {
         </form>
       </section>
 
-      <section className="hub-config-section" hidden={section !== 5}>
+      <section className="hub-config-section" hidden={section !== 6}>
         <div className="hub-hint">
           用于登录当前管理页（仅本机 127.0.0.1 可访问）。修改后当前登录不会退出，下次登录需使用新口令。
         </div>

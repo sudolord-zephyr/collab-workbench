@@ -16,6 +16,7 @@ export interface Workspace {
   startedAt: number | null;
   createdAt: string;
   archivedAt: string | null;
+  archiveZip?: string;
   migrated?: boolean;
   kind?: string;
   competition?: boolean;
@@ -67,13 +68,18 @@ export interface ServerSettings {
   gitEnabled: 'auto' | 'on' | 'off';
 }
 
-export interface ServerInfo {
+export interface ArchiveLocation {
+  archiveDir: string;
+  archiveFree: number;
+}
+
+export interface ServerInfo extends ArchiveLocation {
   version: string;
   controlPort: number;
   adminCodeFile: string;
   dataDir: string;
   root: string;
-  archiveDir: string;
+  defaultArchiveDir: string;
   competitionRoot?: string;
   rootFallback?: boolean;
   node: string;
@@ -312,10 +318,10 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ name }) },
       ACTION_TIMEOUT_MS,
     ),
-  archive: (id: string) =>
+  archive: (id: string, archiveDir: string) =>
     request<{ ok: boolean; ws: Workspace; zipPath: string }>(
       `/workspaces/${id}/archive`,
-      { method: 'POST' },
+      { method: 'POST', body: JSON.stringify({ archiveDir }) },
       ARCHIVE_TIMEOUT_MS,
     ),
   forget: (id: string) => request<{ ok: boolean }>(`/workspaces/${id}/forget`, { method: 'POST' }, ACTION_TIMEOUT_MS),
@@ -336,6 +342,11 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ requestId, action }) },
     ),
   settings: () => request<ServerSettingsResponse>('/settings'),
+  browseArchive: (dir: string | null) =>
+    request<{ dir: string; parent: string | null; folders: {name:string;path:string}[] }>(
+      '/settings/archive/browse', { method: 'POST', body: JSON.stringify({ dir }) }, 15_000),
+  saveArchiveDir: (archiveDir: string) =>
+    request<ArchiveLocation>('/settings/archive', { method: 'POST', body: JSON.stringify({ archiveDir }) }, 30_000),
   saveSettings: (settings: ServerSettings) =>
     request<{ ok: boolean; settings: ServerSettings; running: number; msg?: string }>(
       '/settings',
