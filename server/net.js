@@ -72,6 +72,7 @@ function setupNet({ app, config, auth, store, audit, hostIps = [], startedAt }) 
       version: config.VERSION,
       mode: config.MODE,
       publicUrl: config.PUBLIC_URL,
+      ...(process.env.MW_DEPLOY_ID ? { deploymentId: process.env.MW_DEPLOY_ID } : {}),
       joinUrl: config.JOIN_URL,
       controlUrl: String(process.env.MW_CONTROL_URL || ''),
       tls: config.TLS,

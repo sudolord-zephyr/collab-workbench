@@ -959,7 +959,7 @@ export default function App() {
 
       <main className="hub-main">
         {page === 'server' ? (
-          <ServerConfig notify={notify} />
+          <ServerConfig notify={notify} workspaces={state?.workspaces ?? []} />
         ) : (
           <>
         <div className="hub-section-head orbit-hero">

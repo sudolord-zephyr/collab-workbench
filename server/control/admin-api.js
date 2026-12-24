@@ -155,6 +155,7 @@ function createAdminApi({ hub, dataDir, controlPort, version }) {
   const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
   const router = express.Router();
+  require('./cloud-deploy').mount(router, requireAdmin, { hub, dataDir });
 
   /* ---------------- 探活（不需要登录） ---------------- */
   router.get('/ping', (req, res) => {

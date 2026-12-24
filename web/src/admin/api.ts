@@ -109,6 +109,33 @@ export interface CloudSyncConfig {
   conflictPolicy: 'newest' | 'local' | 'remote';
 }
 
+export type DeployTarget = { host: string; domain: string; user: string; port: number };
+export type DeployAuth = { type: 'password'; password: string } | { type: 'key'; privateKey: string; passphrase?: string };
+export type DeployMode = 'standalone' | 'proxy';
+export interface DeployCheck {
+  id: string;
+  name: string;
+  files: string[];
+  skipped: string[];
+  bytes: number;
+  facts: {
+    os: string; arch?: string; docker?: string; web: string; sites: string[];
+    addresses?: string[]; matched?: boolean; dedicated?: boolean; canInstall?: boolean; reason?: string; free?: number;
+  };
+}
+export interface DeployRecord {
+  instance: string; app: string; mode: DeployMode; domain: string; host: string;
+  username: string; port: number; workspace: string; volume: string; verifiedAt?: number; createdAt: number;
+  backendPort?: number;
+}
+export interface DeployState {
+  job: {
+    running: boolean; instance: string; domain: string; mode: DeployMode; message: string;
+    percent: number; error?: string; installed?: boolean; volume?: string;
+  } | null;
+  records: DeployRecord[];
+}
+
 export interface CloudConfig {
   publicBase: string;
   ssh: CloudSsh;
@@ -241,6 +268,15 @@ async function request<T>(
 }
 
 export const api = {
+  deployment: () => request<DeployState>('/deploy'),
+  fingerprint: (target: DeployTarget) => request<{ fingerprint: string }>('/deploy/fingerprint',
+    { method: 'POST', body: JSON.stringify(target) }, 23_000),
+  inspectServer: (body: DeployTarget & { auth: DeployAuth; fingerprint: string; workspaceId: string }) =>
+    request<DeployCheck>('/deploy/inspect', { method: 'POST', body: JSON.stringify(body) }, 180_000),
+  installServer: (body: { auth: DeployAuth; planId: string; mode: DeployMode; code: string; installDocker: boolean; confirm: boolean; externalDns: boolean }) =>
+    request<DeployState>('/deploy/start', { method: 'POST', body: JSON.stringify(body) }, 20_000),
+  verifyServer: (instance: string) => request<{ domain: string; version: string }>('/deploy/verify',
+    { method: 'POST', body: JSON.stringify({ instance }) }, 23_000),
   ping: () => request<{ ok: boolean; version: string }>('/ping'),
   login: (code: string) => request<{ ok: boolean; adminCodeFile: string }>('/login', { method: 'POST', body: JSON.stringify({ code }) }),
   logout: () => request<{ ok: boolean }>('/logout', { method: 'POST' }),

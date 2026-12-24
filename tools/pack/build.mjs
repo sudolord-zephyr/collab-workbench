@@ -85,6 +85,9 @@ if (!WITH_WEB) {
 }
 console.log('    前端 dist 就绪：', path.join(ROOT, 'web', 'dist'));
 
+step('生成云端安装包');
+run(process.execPath, ['server/control/cloud-bundle.js']);
+
 step('清理旧产物');
 fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
 for (const f of fs.readdirSync(path.join(ROOT, 'dist'))) {

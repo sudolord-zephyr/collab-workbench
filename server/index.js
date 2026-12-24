@@ -259,7 +259,7 @@ function printBanner() {
   console.log(`  本机     → ${config.LOCAL_URL}`);
   console.log(`  TLS      → ${tlsActive ? '已启用（HTTPS / WSS）' : '未启用（HTTP / WS，可配合隧道）'}`);
   console.log('');
-  console.log(`  会话口令: ${config.SESSION_CODE}   （队友首次访问需输入；口令只用于换 token）`);
+  if (!process.env.MW_DEPLOY_ID) console.log(`  会话口令: ${config.SESSION_CODE}   （队友首次访问需输入；口令只用于换 token）`);
   console.log(`  Token    → 有效期 ${config.TOKEN_TTL_HOURS} 小时；密钥${config.SECRET_PERSIST ? '已持久化（重启后会话仍有效）' : '仅存内存（重启后需重新登录）'}`);
   console.log(`  分片上传 → 分片 ${config.CHUNK_MB}MB / 单文件上限 ${config.MAX_UPLOAD_MB}MB / 支持断点续传`);
   console.log(`  运行策略 → ${config.RUN_POLICY === 'owner' ? '仅队长可运行（owner）' : '全员可运行（all）'} / 超时 ${Math.round(config.RUN_TIMEOUT_MS / 1000)}s / 并发 ${config.RUN_CONCURRENCY}`);

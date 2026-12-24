@@ -1,3 +1,4 @@
+import { isInk, useInk } from '../lib/appearance';
 import React, { useEffect, useRef, useState } from 'react';
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { MonacoBinding } from 'y-monaco';
@@ -22,6 +23,24 @@ monaco.editor.defineTheme('workbench', {
     'editorCursor.foreground': '#72fff4', 'editor.selectionBackground': '#6346b880',
     'editorLineNumber.activeForeground': '#82f9ff', 'editorIndentGuide.background1': '#222944',
     'editor.lineHighlightBackground': '#1b2042', 'editorLineNumber.foreground': '#7887b1',
+  },
+});
+
+monaco.editor.defineTheme('workbench-ink', {
+  base: 'vs-dark', inherit: true,
+  rules: [
+    { token: 'comment', foreground: 'A69F8F' }, { token: 'keyword', foreground: 'FF9979' },
+    { token: 'string', foreground: 'D1DB9C' }, { token: 'number', foreground: 'FFCB79' },
+    { token: 'type', foreground: '97CDBD' }, { token: 'delimiter', foreground: 'DFCEBC' },
+    { token: 'identifier', foreground: 'F1E7D8' }, { token:'operator',foreground:'F5C78E' },
+  ],
+  colors: {
+    'editor.background': '#141414', 'editor.foreground': '#EFE7D9', 'editorCursor.foreground': '#FFCF79',
+    'editor.lineHighlightBackground': '#25221E', 'editor.selectionBackground': '#AC783665',
+    'editor.inactiveSelectionBackground': '#735A3F70', 'editorLineNumber.foreground': '#948D80',
+    'editorLineNumber.activeForeground': '#FFDA94', 'editorIndentGuide.background1': '#302E2A',
+    'editorWidget.background': '#201F1D', 'editorWidget.border': '#574833',
+    'editorSuggestWidget.selectedBackground': '#463726', 'editorSuggestWidget.highlightForeground': '#FFD28C',
   },
 });
 
@@ -64,6 +83,10 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
   const [loadErr, setLoadErr] = useState('');
   const [, force] = React.useReducer((x) => x + 1, 0);
 
+  const ink = useInk();
+  // Preserve the Monaco model, undo history and selection across theme changes.
+  useEffect(() => { monaco.editor.setTheme(ink ? 'workbench-ink' : 'workbench'); }, [ink]);
+
   // 只关心连接状态与运行策略：run:out 输出风暴不再驱动编辑器重渲染
   useEffect(() => biz.subscribe(() => force(), ['conn', 'me']), []);
 
@@ -77,7 +100,7 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
     const editor = monaco.editor.create(host, {
       model: null,
       language: langOf(rel),
-      theme: 'workbench', lineHeight: 22, padding: { top: 12 },
+      theme: isInk() ? 'workbench-ink' : 'workbench', lineHeight: 22, padding: { top: 12 },
       automaticLayout: true,
       fontSize: 14,
       minimap: { enabled: false },

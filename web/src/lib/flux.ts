@@ -1,3 +1,6 @@
+import { isInk } from './appearance';
+import { inkStroke } from './inkStroke';
+
 // Effects never intercept an action. Each pulse is an independent, short-lived layer.
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
 const pref = 'workbench.flux';
@@ -108,6 +111,13 @@ function shine(h:Hit){
   const {el,box,x,radius}=h;
   const w=box.width, b=box.height;
   if(!w||!b)return;
+  if(isInk()){
+    const big = el.matches('.primary, .wb-play, [role=tab], .wb-top nav button, .hub-filters button, .settings-nav button, .wb-chat-btn');
+    const r = Math.round(Math.min(big ? 158 : 85, Math.max(w*.73, big ? 112 : 62)));
+    const layer = floatAt(el, {left:box.left+x-r, top:box.top+h.y-r, width:2*r, height:2*r}, 'ink-stroke',big?850:675);
+    inkStroke(layer,r,r,r,big);
+    return;
+  }
   const layer=floatAt(el,box,'flux-trace',890);
   layer.style.borderRadius=radius;
   const ns='http://www.w3.org/2000/svg';
@@ -148,10 +158,14 @@ function shine(h:Hit){
   }
 }
 
+const impact='.primary, .wb-play, .hub-filters button, .wb-top nav button, .wb-chat-btn, .wb-types button';
 function release(fire:boolean){
   if(!held)return;
   const h=held;
   held=null;
+  if(isInk() && h.el.matches(impact)){
+    window.dispatchEvent(new Event(fire && motionOn()?'inkstrike':'inkcancel'));
+  }
   if(!fire||!motionOn()){
     springs.get(h.el)?.cancel();springs.delete(h.el);
     return;
@@ -163,6 +177,7 @@ function release(fire:boolean){
 function start(el:HTMLElement,event?:PointerEvent){
   release(false);
   held=hit(el,event);
+  if(isInk()&&el.matches(impact))window.dispatchEvent(new Event('inkpress'));
   press(held,true);ripple(held);
 }
 
@@ -270,7 +285,12 @@ export function mountFlux(){
       const h=hit(el);ripple(h);shine(h);press(h,false);
     }
     rail(el);
-    if(el.matches('.primary, .wb-play, .hub-filters button, .wb-top nav button')){
+    if(el.matches(impact)){
+      if(isInk()){
+        // Enter may activate on key-down. Keep collecting until key-up.
+        if(!held)requestAnimationFrame(() => { if(motionOn() && isInk()) window.dispatchEvent(new Event('inkstrike')); });
+        return;
+      }
       const star=document.querySelector<HTMLElement>('.orbit-sky .orbit-light');
       star?.getAnimations().forEach(a=>a.cancel());
       if(star)star.animate([{opacity:0,transform:'scale(.3)'},{opacity:.9,offset:.26},{opacity:0,transform:'scale(1.4)'}],

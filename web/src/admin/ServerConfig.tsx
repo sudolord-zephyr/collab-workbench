@@ -8,11 +8,13 @@
  */
 import { Icon, type Glyph } from '../components/Icon';
 import React from 'react';
+import CloudSetup from './CloudSetup';
 import {
-  api, fmtBytes, CloudConfig, CloudStatus, CloudTestResponse, ServerInfo, ServerSettings, ServerSettingsResponse,
+  api, fmtBytes, Workspace, CloudConfig, CloudStatus, CloudTestResponse, ServerInfo, ServerSettings, ServerSettingsResponse,
 } from './api';
 
 interface Props {
+  workspaces: Workspace[];
   notify: (kind: 'ok' | 'err', text: string) => void;
 }
 
@@ -170,12 +172,13 @@ function fmtTime(ms?: number): string {
 }
 
 const sections: { title: string; icon: Glyph }[] = [
+  { title: '配置服务器', icon: 'cloud' },
   { title: '云同步', icon: 'sync' }, { title: '公网访问', icon: 'globe' },
   { title: '服务器信息', icon: 'server' }, { title: '全局默认参数', icon: 'settings' },
   { title: '管理口令', icon: 'lock' },
 ];
 
-export default function ServerConfig({ notify }: Props) {
+export default function ServerConfig({ notify, workspaces }: Props) {
   const [data, setData] = React.useState<ServerSettingsResponse | null>(null);
   const [form, setForm] = React.useState<FormState>(() => emptyForm());
   const [loading, setLoading] = React.useState(true);
@@ -256,7 +259,7 @@ export default function ServerConfig({ notify }: Props) {
 
   const saveCloudConfig = async (): Promise<CloudConfig> => {
     // 两个设置区独立保存，不能把另一区未提交的值一起写入。
-    const publishing = section === 1;
+    const publishing = section === 2;
     const payload = publishing ? { publicBase: cloudForm.publicBase.trim() } : cloudPayload();
     if (!payload) throw new Error('请检查连接与同步参数');
     const r = await api.saveCloud(publishing ? payload : { ...payload, publicBase: undefined });
@@ -275,7 +278,7 @@ export default function ServerConfig({ notify }: Props) {
     setCloudBusy('save');
     try {
       await saveCloudConfig();
-      const msg = section === 1
+      const msg = section === 2
         ? '云服务器配置已保存；公网地址对之后新建/重启的工作台生效'
         : '云服务器配置已保存';
       setCloudMsg(msg);
@@ -442,7 +445,7 @@ export default function ServerConfig({ notify }: Props) {
       <div className="hub-config">
         <div className="hub-section-head">
           <h2>{sections[section].title}</h2>
-          <button className="hub-btn small" onClick={() => { void load(); }} disabled={loading || !!cloudBusy}>刷新</button>
+          {section !== 0 && <button className="hub-btn small" onClick={() => { void load(); }} disabled={loading || !!cloudBusy}>刷新</button>}
         </div>
       {info.rootFallback && (
         <div className="hub-banner warn" role="status">
@@ -451,7 +454,8 @@ export default function ServerConfig({ notify }: Props) {
       )}
 
 
-        {section === 0 && <>
+        {section === 0 && <CloudSetup workspaces={workspaces} notify={notify} />}
+        {section === 1 && <>
           <section className="hub-config-section" aria-live="polite">
             <div className="hub-sync-head">
               <span className={'hub-symbol ' + (cLast && !cLast.ok ? 'warn' : 'success')}>
@@ -597,8 +601,8 @@ export default function ServerConfig({ notify }: Props) {
             </div>
           </dialog>}
         </>}
-        {section === 1 && <form className="hub-form hub-config-section" onSubmit={handleSaveCloud}>
-          <div className="hub-hint">在云服务器上填写本机公网地址。留空时公网工作台使用 Cloudflare 隧道。
+        {section === 2 && <form className="hub-form hub-config-section" onSubmit={handleSaveCloud}>
+          <div className="hub-hint">此处仅配置当前机器的直连地址。要让电脑关机后队友仍能访问，请使用「配置服务器」。留空时本机的公网工作台会使用 Cloudflare 隧道。
             直连 HTTP 为明文，工作台重启后应用新地址。</div>
             <label className="hub-field wide" title="云服务器上填 http://公网IP；每个工作台自动拼 :端口">
               <span>本机公网地址（云服务器上填写）</span>
@@ -614,7 +618,7 @@ export default function ServerConfig({ notify }: Props) {
         </form>}
         {cloudErr && <div role="alert" className="hub-error">{cloudErr}</div>}
         {cloudMsg && <div className="hub-hint">{cloudMsg}</div>}
-      <section className="hub-config-section" hidden={section !== 2}>
+      <section className="hub-config-section" hidden={section !== 3}>
         <div className="hub-info-grid">
           <div><span>版本</span><b>v{info.version}</b></div>
           <div><span>管理端口</span><b>{info.controlPort}</b></div>
@@ -641,7 +645,7 @@ export default function ServerConfig({ notify }: Props) {
         </div>
       </section>
 
-      <section className="hub-config-section" hidden={section !== 3}>
+      <section className="hub-config-section" hidden={section !== 4}>
         <div className="hub-hint">
           留空或选择「自动」表示不覆盖程序默认值；保存后只影响之后新建或重启的工作台。
         </div>
@@ -695,7 +699,7 @@ export default function ServerConfig({ notify }: Props) {
         </form>
       </section>
 
-      <section className="hub-config-section" hidden={section !== 4}>
+      <section className="hub-config-section" hidden={section !== 5}>
         <div className="hub-hint">
           用于登录当前管理页（仅本机 127.0.0.1 可访问）。修改后当前登录不会退出，下次登录需使用新口令。
         </div>

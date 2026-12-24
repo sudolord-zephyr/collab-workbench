@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { biz, KanbanCard } from '../lib/ws';
 
 const COLS = [
-  { key: 'todo', label: '待办', color: '#7f8c8d' },
-  { key: 'doing', label: '进行中', color: '#2980b9' },
-  { key: 'review', label: '待验', color: '#f39c12' },
-  { key: 'done', label: '完成', color: '#27ae60' },
+  { key: 'todo', label: '待办', color: 'var(--board-todo, #7f8c8d)' },
+  { key: 'doing', label: '进行中', color: 'var(--board-doing, #2980b9)' },
+  { key: 'review', label: '待验', color: 'var(--board-review, #f39c12)' },
+  { key: 'done', label: '完成', color: 'var(--board-done, #27ae60)' },
 ];
 
 export default function Kanban({ readOnly }: { readOnly?: boolean }) {

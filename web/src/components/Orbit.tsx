@@ -1,3 +1,5 @@
+import { InkScene } from './InkScene';
+import { useInk } from '../lib/appearance';
 import React from 'react';
 
 // A procedural landscape. Render once per aspect ratio, never in the pointer/typing loop.
@@ -133,6 +135,9 @@ function paint(canvas: HTMLCanvasElement, wide: boolean) {
 }
 
 export const Orbit = React.memo(function Orbit({ wide=false }: {wide?:boolean}){
+  return useInk() ? <InkScene variant={wide ? 'banner' : 'cover'}/> : <Planet wide={wide}/>;
+});
+function Planet({ wide }: {wide:boolean}){
   const ref=React.useRef<HTMLCanvasElement>(null);
   React.useEffect(()=>{
     const frame=requestAnimationFrame(()=>{ if(ref.current) paint(ref.current,wide); });
@@ -141,4 +146,4 @@ export const Orbit = React.memo(function Orbit({ wide=false }: {wide?:boolean}){
   return <div aria-hidden="true" className={'orbit-sky'+(wide?' orbit-wide':'')}>
     <canvas ref={ref}/><div className="orbit-light"/><i/><i/><i/>
   </div>;
-});
+}
