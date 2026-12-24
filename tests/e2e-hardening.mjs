@@ -126,7 +126,7 @@ async function main() {
   if (!up) return;
 
   const ping = await req('/api/admin/ping');
-  ok('版本号统一为 2.8.0', ping.json?.version === '2.8.0', String(ping.json?.version));
+  ok('版本号统一为 2.8.1', ping.json?.version === '2.8.1', String(ping.json?.version));
 
   const cookie = await login(PORT, DATA);
   ok('管理登录成功', !!cookie);

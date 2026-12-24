@@ -1,160 +1,109 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motionOn } from '../lib/flux';
-import { createWash, type Frame, type Wash } from '../lib/wash';
-import { Stirrer, initialAction } from '../lib/stir';
+import { createFluid, type Fluid } from '../vendor/fluids/fluid.js';
+import noise from '../vendor/fluids/LDR_LLL1_0.png';
 import still from '../assets/ink-marble.png';
 import loop from '../assets/ink-eddy.mp4';
 
-type Variant = 'cover' | 'banner' | 'cliff' | 'stage';
+type Variant = 'cover' | 'banner' | 'cliff';
 type Mode = 'still' | 'liquid' | 'film';
+type LivelyHost = Window & { livelyAudioListener?: (spectrum: ArrayLike<number>) => void };
 
-function framing(variant:Variant, w:number, h:number):Frame {
-  if(variant==='banner') return {cx:w/h<2.4 ? .59 : .522,cy:.5,scale:w/h<2.4 ? .85 : .73};
-  if(variant==='cliff') return {cx:.56,cy:.51,scale:1.15};
-  if(variant==='stage') return {cx:w/h<.85 ? .55 : .5,cy:.5,scale:Math.max(1,Math.min(1.51,.78*h/w))};
-  return innerWidth<=880 ? {cx:.54,cy:.39,scale:1.18} : {cx:w/h<1.32 ? .305 : .34,cy:.485,scale:1.02};
-}
-
-// Integrate in local time. Hiding, switching themes and leaving the page must
-// never queue a backlog of simulation steps or a delayed release.
+// The original simulation owns only its canvas. The workbench owns layout,
+// focus, visibility and input routing so typing never triggers the wallpaper.
 function animate(el:HTMLDivElement,variant:Variant,fallback:()=>void) {
-  const surface=el.querySelector('canvas')!;
-  const pen=new Stirrer();
-  let ink:Wash;
-  try { ink=createWash(surface); } catch { fallback();return; }
-  const a=initialAction();
-  const stage=variant==='stage', small=variant==='cliff'||variant==='banner';
-  let view:Frame, frame=0, prev=0, alive=true, inside=true, paused=false;
-  let width=0,height=0, density=1, slow=0;
-  let held=false, queued=false, charge=0, pointer=-1, coast=0;
-  let startX=0,startY=0,dragging=false,stationary=0;
-  const active=()=>alive && inside && !document.hidden && !paused && width>0 && height>0;
-  const size=()=>{
-    width=el.clientWidth;
-    height=el.clientHeight;
-    if(!width||!height)return;
-    view=framing(variant,width,height);
-    const pixels=stage?2130000:small?680000:1420000;
-    const factor=Math.min(devicePixelRatio||1,small?2:1.55,Math.sqrt(pixels/(width*height)),3200/Math.max(width,height))*density;
-    try { ink.resize(width*factor,height*factor,view); }
-    catch { alive=false; fallback(); return; }
-    pen.reset();
+  const canvas=el.querySelector('canvas')!;
+  const host=window as LivelyHost;
+  let fluid: Fluid | undefined;
+  let frame=0,prev=0,life=0;
+  let alive=true,inside=true;
+  const active=()=>alive && inside && !document.hidden && !!fluid && el.clientWidth>0 && el.clientHeight>0;
+  const stop=()=>{
+    cancelAnimationFrame(frame);
+    frame=prev=0;
+    fluid?.end();
   };
-  const begin=()=>{
-    if(!active()||held)return;
-    // A press in the scene draws a vortex at the contact point. Keyboard
-    // and toolbar feedback uses the composition centre.
-    const r=el.getBoundingClientRect();
-    a.cx=pointer<0 ? 0 : (startX-r.left-view.cx*r.width)*view.scale/r.height;
-    a.cy=pointer<0 ? 0 : (view.cy*r.height-startY+r.top)*view.scale/r.height;
-    held=true;queued=false;charge=stationary=0;
+  const lost=()=>{
+    if(!alive)return;
+    alive=false;stop();fallback();
   };
-  const release=()=>{
-    if(!active()||queued||(!held && a.age<.55))return;
-    held=false;queued=true;
-  };
-  const cancel=()=>{
-    held=queued=dragging=false;pointer=-1;charge=stationary=coast=0;pen.reset();
-  };
-  const paint=(now:number)=>{
+  function paint(now:number){
     frame=0;
     if(!active())return;
-    frame=requestAnimationFrame(paint);
-    const ms=prev?now-prev:1000/60;
-    const idle=small && !held && !queued && coast<=0 && a.age>1.8;
-    // The first frame has no previous timestamp, even when targeting 30 Hz.
-    if(prev && ms<(idle?31:14))return;
+    const dt=prev ? Math.min(.016666,(now-prev)/1000) : .016666;
     prev=now;
-    const dt=a.dt=Math.min(.04,ms/1000);
-    a.time+=dt;
-    a.age+=dt;
-    pen.apply(a);
-    coast=a.touch!==0?1.85:Math.max(0,coast-dt);
-    if(held && pointer>=0)stationary+=dt;
-    // Leave a short slop window before committing a press to a squeeze.
-    // Once a drag starts it stays local through pointer-up.
-    if(queued || (held && (pointer<0 || stationary>.19))){
-      charge=Math.min(.33,charge+dt);
-      const u=Math.min(1,charge/(held ? .33 : .21));
-      a.grip=u*u*(3-2*u);
-      if(queued && charge>=.21){
-        queued=false;charge=0;
-        if(a.age>.58)a.age=0;
-        a.grip=0;
-      }
-    }else a.grip*=Math.exp(-dt*22);
-    const phase=queued||charge>0?'collect':a.touch!==0?'stir':a.age<1.4?'burst':coast>0?'wake':'flow';
+    try { fluid!.draw(dt); } catch { lost();return; }
+    // With randomSplats off the original dye fades to black. Let the GPU
+    // sleep once that happens. A new pointer, splat or resize wakes it.
+    life-=dt;
+    if(life>0)frame=requestAnimationFrame(paint);
+    else {prev=0;el.dataset.phase='idle';}
+  }
+  function wake(phase:string){
+    if(!active())return;
+    life=10;
     if(el.dataset.phase!==phase)el.dataset.phase=phase;
-    ink.draw(a);
-    // A sustained slow frame rate lowers the backing resolution, never the CSS size.
-    if(ms>48 && ms<160 && document.hasFocus() && !idle)slow++; else slow=Math.max(0,slow-1);
-    if(slow>24 && density>.63 && surface.width*surface.height>350000){density*=.78;slow=0;size();}
-  };
-  const sync=()=>{
-    if(!active()){cancelAnimationFrame(frame);frame=prev=0;cancel();return;}
     if(!frame)frame=requestAnimationFrame(paint);
+  }
+  const resize=()=>{
+    const w=el.clientWidth,h=el.clientHeight;
+    if(!alive||!inside||document.hidden||!w||!h){stop();return;}
+    const dpr=Math.min(devicePixelRatio||1,4096/Math.max(w,h),Math.sqrt(5200000/(w*h)));
+    const width=Math.max(2,Math.floor(w*dpr)),height=Math.max(2,Math.floor(h*dpr));
+    if(!fluid||canvas.width!==width||canvas.height!==height){
+      canvas.width=width;canvas.height=height;
+      try {
+        if(!fluid)fluid=createFluid(canvas,noise,variant==='cover'?1024:512);
+        else {fluid.end();fluid.resize();}
+      }catch{lost();return;}
+    }
+    wake('flow');
   };
-  const resize=()=>{if(!paused)size();sync();};
   const contact=(e:PointerEvent)=>{
-    if(!active()||!e.isPrimary||!(e.target instanceof Element))return false;
-    if(pointer<0 && (!el.parentElement?.contains(e.target) ||
-      e.target.closest('button,summary,input,a,textarea,form,select,dialog,[role=button],[contenteditable=true],.msg,.login-card,.hub-login-card,.chat-input-row'))){
-      pen.reset();return false;
+    if(!active()||!(e.target instanceof Element))return;
+    const id=e.pointerType==='mouse'?-1:e.pointerId;
+    if(!el.parentElement?.contains(e.target)||
+      e.target.closest('button,summary,input,a,textarea,form,select,dialog,[role=button],[contenteditable=true],.msg,.login-card,.hub-login-card,.chat-input-row')){
+      fluid!.end(id);return;
     }
     const r=el.getBoundingClientRect();
     const x=e.clientX-r.left,y=e.clientY-r.top;
-    if(pointer===e.pointerId && !dragging && Math.hypot(e.clientX-startX,e.clientY-startY)>5){
-      dragging=true;
-      held=queued=false;charge=0;
-    }
-    if(!r.height||x<0||y<0||x>r.width||y>r.height){pen.reset();return false;}
-    pen.move((x-view.cx*r.width)*view.scale/r.height,
-             (view.cy*r.height-y)*view.scale/r.height,e.buttons===1);
-    // Wake up a lower frame-rate banner on the next frame.
-    if(e.type==='pointermove')coast=Math.max(.12,coast);
-    return true;
+    if(!r.height||!r.width||x<0||y<0||x>r.width||y>r.height){fluid!.end(id);return;}
+    fluid!.move(id,Math.floor(x*canvas.width/r.width),Math.floor(y*canvas.height/r.height));
+    wake('stir');
   };
-  const down=(e:PointerEvent)=>{
-    if(e.button!==0||!contact(e))return;
-    pointer=e.pointerId;startX=e.clientX;startY=e.clientY;dragging=false;
-    begin();
+  const up=(e:PointerEvent)=>fluid?.end(e.pointerType==='mouse'?-1:e.pointerId);
+  const clear=()=>fluid?.end();
+  const leave=(e:PointerEvent)=>{if(!e.relatedTarget)clear();};
+  const strike=()=>{
+    if(!active())return;
+    fluid!.splashes();wake('burst');
   };
-  const up=(e:PointerEvent)=>{
-    if(pointer!==e.pointerId)return;
-    contact(e);
-    pointer=-1;
-    if(!dragging){
-      if(stationary>.19)release();
-      else { held=false;pen.dab(); }
-    }
-    dragging=false;
-    if(e.pointerType==='touch')pen.reset();
+  // Only use spectrum values supplied by Lively. No microphone or desktop capture.
+  const audio=(spectrum:ArrayLike<number>)=>{
+    if(active()&&spectrum?.length>=41&&fluid!.audio(spectrum))wake('audio');
   };
-  const leave=(e:PointerEvent)=>{if(!e.relatedTarget)pen.reset();};
-  const pause=(e:Event)=>{paused=(e as CustomEvent<boolean>).detail;resize();};
-  const lost=()=>{alive=false;sync();fallback();};
+  if(!host.livelyAudioListener)host.livelyAudioListener=audio;
   const ro=new ResizeObserver(resize);
-  const io=new IntersectionObserver(([entry])=>{inside=entry.isIntersecting;sync();});
+  const io=new IntersectionObserver(([entry])=>{inside=entry.isIntersecting;resize();});
   ro.observe(el);io.observe(el);
   const events=new AbortController();
   const options={signal:events.signal,passive:true};
   window.addEventListener('resize',resize,options);
-  window.addEventListener('pointerdown',down,options);
+  window.addEventListener('pointerdown',contact,options);
   window.addEventListener('pointermove',contact,options);
   window.addEventListener('pointerup',up,options);
   window.addEventListener('pointerout',leave,options);
-  window.addEventListener('pointercancel',cancel,options);
-  window.addEventListener('blur',cancel,options);
-  window.addEventListener('inkpress',begin,options);
-  window.addEventListener('inkstrike',release,options);
-  window.addEventListener('inkcancel',cancel,options);
-  if(stage)window.addEventListener('inkpause',pause,options);
-  document.addEventListener('visibilitychange',sync,options);
-  surface.addEventListener('webglcontextlost',lost,options);
+  window.addEventListener('pointercancel',up,options);
+  window.addEventListener('blur',clear,options);
+  window.addEventListener('inkstrike',strike,options);
+  document.addEventListener('visibilitychange',resize,options);
+  canvas.addEventListener('webglcontextlost',lost,options);
   resize();
   return ()=>{
-    events.abort();ro.disconnect();io.disconnect();alive=false;
-    cancelAnimationFrame(frame);ink.destroy();
+    events.abort();ro.disconnect();io.disconnect();alive=false;stop();
+    if(host.livelyAudioListener===audio)delete host.livelyAudioListener;
+    fluid?.destroy();
     delete el.dataset.phase;
   };
 }
