@@ -126,7 +126,7 @@ void main(){
   v+=.10*n;
   vec2 detail=noise2(p*14.3+t*.34+n*.55);
   v+=detail*.059+noise2(p*36.+t*.64+detail)*.035;
-  // Successive rolls bend the left and right currents in opposing directions.
+  // Alternating eddies stretch and fold the same pool of ink.
   for(int i=0;i<10;i++) {
     float j=float(i);
     float a=j*2.399963+.48*t+.3*sin(t*1.32+j);
@@ -139,7 +139,7 @@ void main(){
   vec2 stirring=texture(wake,uv).xy*wakeGain;
   float moving=smoothstep(.015,.35,length(stirring));
   v*=.72-.57*moving;
-  v=mix(v,dir*(-.46-.75*r)+side*(.59+cos(t*4.+r*19.)*.09),grip*.88);
+  v=mix(v,dir*(-.34-.61*r)+side*(.77+cos(t*4.+r*19.)*.13),grip*.84);
   float ridge=noise2(dir*4.2+vec2(1.8,3.1)).y;
   float push=gauss((r-front()*(1.+.19*ridge))*5.5)*exp(-age*1.44)*smoothstep(0.,.12,age);
   v+=(dir+side*ridge*.21)*(push*(1.85+ridge*.43)+pulse()*.59);
@@ -165,15 +165,25 @@ void main(){
   vec4 l=texture(paint,q-vec2(pixel.x,0.)), b=texture(paint,q-vec2(0.,pixel.y));
   vec4 u=texture(paint,q+vec2(0.,pixel.y)), h=texture(paint,q+vec2(pixel.x,0.));
   vec4 lo=min(min(l,h),min(b,u)),hi=max(max(l,h),max(b,u));
-  d=clamp(d+(d-(l+b+u+h)*.25)*min(.35,stepTime*11.5),lo-.00025,hi+.00025);
+  vec4 mean=(l+b+u+h)*.25;
+  // The pigment density keeps fine dry ridges. The dissolved colour spreads
+  // between adjacent parcels and mixes faster where the pointer stirs.
+  d.xy=clamp(d.xy+(d.xy-mean.xy)*min(.30,stepTime*10.5),lo.xy-.00025,hi.xy+.00025);
   vec2 n=noise2(p*144.+field.zw*1.35);
   float energy=sat(length(texture(wake,uv).xy)*wakeGain*3.);
-  float warm=-p.x+.19*p.y+.04*sin(clock*2.1+r*7.);
+  d.z=mix(d.z,mean.z,1.-exp(-stepTime*(6.+24.*energy)));
+  // Coloured blooms enter throughout the surface. Their concentration is
+  // carried by the backtrace, so a stroke can fold any colour into any other.
+  vec2 pool=p*4.1+vec2(.47,-.31)*clock;
+  vec2 swirl=noise2(pool*.64+vec2(-.36,.33)*clock+4.26);
+  vec2 bloom=noise2(pool+swirl*.72+vec2(11.37,2.69));
+  float stain=bloom.x*.59+.66*noise2(pool*2.35+swirl+bloom*.49).y+.29*field.w;
   float brush=field.z+.105*n.x;
-  vec4 pigment=vec4(brush,field.w+.17*n.y, warm*2.6, 0.);
+  vec4 pigment=vec4(brush,field.w+.17*n.y,stain,0.);
   if(fresh>.5) d=pigment;
   float fill=1.-exp(-stepTime*(.87+.25*gauss(2.4*r))*(1.-.54*energy));
-  d=mix(d,pigment,fill);
+  d.xy=mix(d.xy,pigment.xy,fill);
+  d.z=mix(d.z,stain,1.-exp(-stepTime*(1.11-.81*energy)));
   // Pull existing strands into the wake. Only the shear ridges catch gold.
   float shear=abs(texture(wake,uv).z)*wakeGain;
   d.w=max(d.w,smoothstep(.016,.205,shear));
@@ -202,11 +212,14 @@ vec3 pigment(float d, float warm, float trace, float grit) {
   red=mix(red,vec3(1.,.963,.655),smoothstep(.32,.52,d));
   red=mix(red,rich*.84,smoothstep(.42,.71,d+trace*.235));
   red=mix(red,soot,.76*smoothstep(.64,.94,d));
+  // Let ochre and rose carry the middle tones between vermilion and ivory.
+  float blend=4.*warm*(1.-warm);
   vec3 col=mix(cool,red,warm);
+  col+=blend*vec3(.116,.023,.005)*smoothstep(-.21,.18,d)*(1.-smoothstep(.31,.68,d));
   float thread=gauss((d+.072)*46.)+.44*gauss((d+.17)*72.)+.35*gauss((d-.39)*70.);
   col+=thread*mix(vec3(.37,.34,.305),vec3(1.,.642,.182),warm)
     *(.4+.55*sat(trace+.48)+.24*grit);
-  col*=1.-.61*gauss((d-.025)*87.);
+  col*=1.-.27*gauss((d-.025)*64.);
   return col;
 }
 void main(){
@@ -229,17 +242,19 @@ void main(){
   v+=.036*bristle+.024*sin(61.*d.y+flow.z*3.1);
   v+=.012*speck.x+.013*jitter;
   float wind=noise2(p*4.1+vec2(.4,.17)*t).x;
-  float warm=smoothstep(-.16,.2,d.z-.04*p.x+wind*.071);
+  float dye=d.z+.21*d.y+.112*sin(d.y*9.+d.x*5.7)+.063*cos(d.x*15.1-4.*d.y);
+  float warm=.5+.5*dye*inversesqrt(.053+dye*dye);
   float edge=length(p*vec2(.79,1.));
-  float shelf=smoothstep(.33,.81,edge);
-  v-=.043+shelf*(.44-.21*d.w);
+  float shelf=smoothstep(.36,.87,edge);
+  v+=.032-shelf*(.46-.21*d.w);
   float groove=.5+.5*cos(5.*d.y+flow.z*1.3+.46*wind);
-  v-=.19*smoothstep(.30,.75,d.x)*groove;
-  float cut=abs(p.x+.013*wind+.004*d.y);
+  v-=.15*smoothstep(.30,.75,d.x)*groove;
+  // The grip follows moving folds instead of drawing a vertical seam.
+  float fold=abs(sin(11.*r-1.75*t+1.5*d.y+.8*wind+.52*flow.w));
   vec2 ray=dir+axis*(.028*d.y+.011*wind+.007*flow.w);
   float tendril=noise2(ray*22.+t*.16).x+.55*noise2(ray*57.+t*.22).x+.19*noise2(ray*149.+t*.23).x;
-  v+=tendril*(.018+.31*kick)*smoothstep(.085,.44,r);
-  v-=grip*(.085+sat(cut*5.)*.235);
+  v+=tendril*(.011+.28*kick)*smoothstep(.085,.44,r);
+  v-=grip*(.042+.205*smoothstep(.06,.54,r));
   float impact=(r-front()*(1.+.19*noise2(dir*4.2+vec2(1.8,3.1)).y)+.052*d.y+.028*flow.z+.019*tendril);
   float wave=gauss(impact*32.)*exp(-age*1.75)*smoothstep(.108,.22,age);
   v+=kick*.092+wave*.24;
@@ -247,22 +262,21 @@ void main(){
   // No fixed focal light. The brightest pools travel with the pigment.
   float gilded=gauss((v-.28)*18.)+.52*gauss((v+.03)*28.);
   col+=vec3(.64,.38,.12)*gilded*(.10+sat(d.w)*.91);
-  col+=vec3(.86,.53,.21)*grip*gauss(cut*62.);
+  col+=vec3(.72,.37,.12)*grip*gauss(fold*9.)*gauss(r*3.1);
   // Raking light catches the ridges, leaving slivers of gold leaf.
   col+=smoothstep(.067,.38,abs(fibre))*vec3(.87,.535,.155)*(.52+warm*.34);
-  col+=vec3(1.,.51,.08)*(wave*1.05+grip*gauss(cut*26.)*.87);
-  col+=vec3(1.,.66,.28)*kick*(gauss(r*4.8)*.82+.35*gauss(p.y*52.));
+  col+=vec3(1.,.51,.08)*(wave*.91+grip*gauss(r*5.)*.37);
+  col+=vec3(1.,.66,.28)*kick*(gauss(r*4.8)*.76+.23*gauss(fold*6.));
   col+=vec3(.94,.54,.2)*gauss((v-.02)*25.)*d.w;
   col+=vec3(.10,.058,.023)*d.w*(.71+.26*bristle);
-  // The two pigments squeeze into a dry black impression, open into paper,
-  // and only then release their warm colour. The perimeter stays dark.
+  // Brief paper exposure on release leaves some colour in the folds.
   float printMix=smoothstep(0.,.086,age)*(1.-smoothstep(.097,.232,age));
   float teeth=.45*flow.w+.26*d.y+.12*tendril;
   float cutout=gauss(r*7.)+.31*smoothstep(.31,.68,r)+v+.1*teeth-.012;
-  float inkMask=smoothstep(-.055,.035,cutout);
+  float inkMask=smoothstep(-.21,.19,cutout);
   vec3 impression=mix(vec3(.028,.019,.016),vec3(.955,.92,.838),inkMask);
-  col=mix(col,impression,printMix*(1.-smoothstep(.32,.87,r))*.94);
-  float retreat=smoothstep(.32,1.,edge);
+  col=mix(col,impression,printMix*(1.-smoothstep(.32,.87,r))*.63);
+  float retreat=smoothstep(.39,1.03,edge);
   col*=1.-retreat*(.66-.4*d.w);
   col=mix(col,col*vec3(.80,.72,.63),.51*smoothstep(.68,1.09,col.r)*smoothstep(.19,.86,r));
   col+=jitter*.038;
