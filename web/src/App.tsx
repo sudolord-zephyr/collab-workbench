@@ -571,7 +571,8 @@ export default function App() {
         </nav>
         <div className="spacer"/>
         {!guestMode && !phone && (
-          <button className="wb-people" title={'在线 ' + onlineNames.join('、')} aria-label="查看在线队员" onClick={() => choose('members')}>
+          <button className="wb-people" title={onlineNames.length ? '在线 ' + onlineNames.join('、') : '暂无在线队员'} aria-label="查看在线队员" onClick={() => choose('members')}>
+            {onlineNames.length === 0 && <Icon name="people"/>}
             {s.users.filter(u => u.online).slice(0, 4).map(u =>
               <span key={u.name} style={{ background: u.color }}>{Array.from(u.name)[0]}</span>)}
             {onlineNames.length > 4 && <small>+{onlineNames.length - 4}</small>}
@@ -686,6 +687,7 @@ export default function App() {
           {!s.connected ? '连接中' : info?.degraded || !info ? '已连接' : info.mode === 'wan' ? '公网' : '局域网'}
         </span>
         <span title={onlineNames.join('、')}>{onlineNames.length} 人在线</span>
+        {s.me?.invisible && <span className="wb-invisible" title="本次登录不显示在线状态，退出后可重新选择"><Icon name="hidden" size={14}/>隐身</span>}
         {!phone && <span>{location.host}{s.rtt > 0 && ` · ${s.rtt} ms`}</span>}
         <div className="spacer"/>
         <b>{guestMode ? '访客（只读）' : isOwner ? '队长' : '队员'} · {user.guestName || user.name}</b>

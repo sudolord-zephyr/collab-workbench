@@ -189,6 +189,7 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
     }
 
     ws._nick = authRes.user.name || 'peer';
+    const invisible = authRes.payload?.invisible === true;
     if (authRes.user.guest) {
       ws._guest = true;
       ws._guestId = authRes.user.guestId || '';
@@ -228,7 +229,8 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
           console.error('[collab] applyUpdate fail', e.message);
         }
       } else if (msg.t === 'a') {
-        if (typeof msg.u !== 'string') return;
+        // 仅隐藏实时光标和选区，仍正常收发文档更新与接收队友光标。
+        if (invisible || typeof msg.u !== 'string') return;
         ws._aware = msg.u;
         broadcast(room, { t: 'a', u: msg.u, from: ws._nick }, ws);
       }
@@ -241,7 +243,7 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
         if (set.size === 0) rooms.delete(room);
       }
       if (ipCounter) ipCounter.release(ip);
-      broadcast(room, { t: 'peer-left' }, ws);
+      if (!invisible) broadcast(room, { t: 'peer-left' }, ws);
     });
     ws.on('error', () => {});
   });

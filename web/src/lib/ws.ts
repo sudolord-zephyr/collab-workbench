@@ -90,7 +90,7 @@ export interface BizState {
   lastMsgAt: number;
   server: ServerState | null;
   hello: ServerState | null;
-  me: { nick: string; color: string; role: TeamRole } | null;
+  me: { nick: string; color: string; role: TeamRole; invisible?: boolean } | null;
   users: MemberInfo[];
   chat: ChatMsg[];
   kanban: KanbanCard[];
@@ -598,7 +598,7 @@ class Biz {
         }
         if (p?.server) s.server = normServer(p.server);
         s.me = p?.me
-          ? { nick: String(p.me.nick || this.auth.nick), color: String(p.me.color || '#2980b9'), role: normRole(p.me.role) }
+          ? { nick: String(p.me.nick || this.auth.nick), color: String(p.me.color || '#2980b9'), role: normRole(p.me.role), invisible: p.me.invisible === true }
           : { nick: this.auth.nick, color: '#2980b9', role: 'member' };
         // P0：运行策略随 snapshot 下发（可能嵌在 server 或 run 对象里）
         this.setRunPolicy(

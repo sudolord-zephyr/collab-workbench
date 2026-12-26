@@ -1,6 +1,6 @@
 import { Orbit } from './Orbit';
 import { MotionSwitch } from './MotionSwitch';
-import { Mark } from './Icon';
+import { Icon, Mark } from './Icon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchServerInfo, modeLabel, ServerInfo } from '../lib/net';
 import type { LoginResult } from '../lib/session';
@@ -25,6 +25,7 @@ export default function Login({ onLogin, notice, hint }: Props) {
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [invisible, setInvisible] = useState(false);
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [checking, setChecking] = useState(true);
   const [lockLeft, setLockLeft] = useState(0);
@@ -85,7 +86,7 @@ export default function Login({ onLogin, notice, hint }: Props) {
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nick: n, code: c }),
+        body: JSON.stringify({ nick: n, code: c, invisible }),
       });
       let j: any = null;
       try { j = await res.json(); } catch { j = null; }
@@ -102,6 +103,11 @@ export default function Login({ onLogin, notice, hint }: Props) {
         return;
       }
 
+      // 旧服务器可能忽略新字段。隐身未获确认时，不能继续建立公开连接。
+      if (invisible && (!j.token || j.invisible !== true)) {
+        setErr('服务器未确认隐身状态，请刷新页面后重试。');
+        return;
+      }
       const user = {
         name: String(j.user?.name || n),
         color: String(j.user?.color || '#2980b9'),
@@ -196,6 +202,15 @@ export default function Login({ onLogin, notice, hint }: Props) {
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(); }}
         />
+        {info?.features.includes('invisible-presence') && (
+          <button type="button" role="switch" className="login-invisible"
+            aria-label="隐身登录" aria-describedby="wb-invisible-hint"
+            aria-checked={invisible} disabled={busy} onClick={() => setInvisible(v => !v)}>
+            <Icon name="hidden" size={19}/>
+            <span>隐身登录<small id="wb-invisible-hint">不计入在线人数，发言仍显示昵称</small></span>
+            <i aria-hidden="true"/>
+          </button>
+        )}
         {err && (
           <p className="err">
             {err}
@@ -203,7 +218,7 @@ export default function Login({ onLogin, notice, hint }: Props) {
           </p>
         )}
         <button className="primary" disabled={busy || lockLeft > 0} onClick={submit}>
-          {busy ? '连接中…' : lockLeft > 0 ? `${lockLeft} 秒后可重试` : '进入工作台'}
+          {busy ? '连接中…' : lockLeft > 0 ? `${lockLeft} 秒后可重试` : invisible ? '隐身进入工作台' : '进入工作台'}
         </button>
         <div className="dim small login-hint">
           口令只用于换取会话票据；连续输错会触发临时锁定（默认 10 次 / 10 分钟）。

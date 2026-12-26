@@ -41,14 +41,15 @@ module.exports = function createStore(dbFile) {
     return { name: u.name, color: u.color, role: u.role, lastSeen: u.lastSeen };
   }
 
-  function upsertUser(name) {
+  function upsertUser(name, { invisible = false } = {}) {
     let u = db.users.find((x) => x.name === name);
     if (!u) {
       // 新成员默认 role=member
-      u = { name, color: COLORS[db.users.length % COLORS.length], role: 'member', lastSeen: Date.now() };
+      u = { name, color: COLORS[db.users.length % COLORS.length], role: 'member', lastSeen: 0 };
       db.users.push(u);
     }
-    u.lastSeen = Date.now();
+    // lastSeen 展示给全队，隐身登录沿用上次公开时间。
+    if (!invisible) u.lastSeen = Date.now();
     persist();
     return { name: u.name, color: u.color, role: u.role };
   }

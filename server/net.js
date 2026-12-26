@@ -46,7 +46,7 @@ function securityHeaders(config) {
 
 function setupNet({ app, config, auth, store, audit, hostIps = [], startedAt }) {
   const START = startedAt || config.STARTED_AT;
-  const FEATURES = ['token', 'ws-heartbeat', 'chunk-upload', 'trash', 'audit', 'run-policy']
+  const FEATURES = ['token', 'ws-heartbeat', 'chunk-upload', 'trash', 'audit', 'run-policy', 'invisible-presence']
     .concat(config.GIT_ENABLED ? ['git'] : []);
   const auditWrite = (action, nick, ip, detail) => {
     try {
@@ -117,13 +117,15 @@ function setupNet({ app, config, auth, store, audit, hostIps = [], startedAt }) 
       return res.status(401).json({ ok: false, error: 'revoked', code: 'revoked', msg: '账号已被移出队伍，请联系队长重新邀请' });
     }
 
-    const user = store.upsertUser(name);
-    const issued = auth.issueToken(name);
+    const invisible = body.invisible === true;
+    const user = store.upsertUser(name, { invisible });
+    const issued = auth.issueToken(name, { invisible });
     auth.setAuthCookie(res, issued.token, req);
     auditWrite('login.success', name, ip, { role: user.role });
     return res.json({
       ok: true,
       user: { name: user.name, color: user.color, role: user.role },
+      invisible,
       token: issued.token,
       expiresAt: issued.expiresAt,
     });
@@ -140,6 +142,7 @@ function setupNet({ app, config, auth, store, audit, hostIps = [], startedAt }) 
     res.json({
       ok: true,
       user: req.user,
+      invisible: req.invisible,
       net: { mode: config.MODE, version: config.VERSION, publicUrl: config.PUBLIC_URL },
     });
   });
@@ -159,8 +162,7 @@ function setupNet({ app, config, auth, store, audit, hostIps = [], startedAt }) 
       runPolicy: config.RUN_POLICY,
       runTimeoutMs: config.RUN_TIMEOUT_MS,
       trashDays: config.TRASH_DAYS,
-      features: ['token', 'ws-heartbeat', 'chunk-upload', 'trash', 'audit', 'run-policy']
-        .concat(config.GIT_ENABLED ? ['git'] : []),
+      features: FEATURES,
       serverTime: Date.now(),
       uptimeSec: Math.max(0, Math.floor((Date.now() - START) / 1000)),
       share: {

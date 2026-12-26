@@ -13,7 +13,7 @@
  *
  * 队员管理（角色/在线语义，沿用旧版）：
  *  - users 为队员数据源（store），role=owner|member；
- *  - “在线”由本模块活跃业务连接（peers）判定，随连接/断开实时广播 presence；
+ *  - “在线”仅聚合公开的成员连接。隐身连接仍接收广播、接受移除和连接限制；
  *  - 管理操作（认领队长/添加/移除）只能由“当前活跃连接中且 role=owner”的连接发起，
  *    操作者身份取 token 里的昵称（不信任请求体字段），权限实时查库；
  *  - 被移除者若在线 → close(4003, 'removed')，客户端收到后停止自动重连并退回登录页。
@@ -33,7 +33,7 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
     const m = new Map();
     for (const [c, p] of peers) {
       if (c.readyState !== 1) continue;
-      if (p.guest) continue; // 访客不计入成员在线
+      if (p.guest || p.invisible) continue;
       const cur = m.get(p.nick);
       if (!cur) {
         m.set(p.nick, { device: p.device || '', rtt: typeof p.rtt === 'number' ? p.rtt : null });
@@ -145,6 +145,7 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
       via: authRes.via,
       legacy: authRes.via !== 'token',
       guest: !!user.guest,
+      invisible: authRes.payload?.invisible === true,
       guestId: user.guestId || '',
       released: false,
     };
@@ -159,7 +160,7 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
       timer: store.getTimer(),
       paste: store.getPaste(),
       users: user.guest ? [] : usersWithOnline(),
-      me: { nick: user.name, color: user.color, role: user.role },
+      me: { nick: user.name, color: user.color, role: user.role, invisible: peer.invisible },
       ...(user.guest ? { runs: typeof runner.recent === 'function' ? runner.recent() : [] } : {}),
       server: {
         version: config.VERSION, workspaceName: process.env.MW_WORKSPACE_NAME || '',
@@ -220,7 +221,7 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
           me.tz = String(msg.tz || '').slice(0, 60);
           me.screen = String(msg.screen || '').slice(0, 40);
           if (typeof msg.rtt === 'number' && Number.isFinite(msg.rtt)) me.rtt = Math.max(0, Math.round(msg.rtt));
-          if (!me.guest) broadcastPresence();
+          if (!me.guest && !me.invisible) broadcastPresence();
           break;
         }
         case 'chat:send': {
@@ -329,13 +330,14 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
           auth.revoke(name, me.nick);
           let collabKicked = 0;
           try { if (collab && typeof collab.kickByName === 'function') collabKicked = collab.kickByName(name); } catch { /* 协同未启用 */ }
+          const wasOnline = onlineInfo().has(name);
           let kicked = false;
           for (const [c, p] of Array.from(peers)) {
             if (p.nick === name && c !== ws && c.readyState === 1) { c.close(4003, 'removed'); kicked = true; }
           }
           broadcastPresence();
           auditWrite('team.remove', me.nick, me.ip, { name, revoked: true, wsKicked: kicked, collabKicked });
-          send(ws, 'team:ack', { ok: true, msg: kicked ? `已移除 ${name}（在线，已断开其连接）` : `已移除 ${name}（离线）` });
+          send(ws, 'team:ack', { ok: true, msg: wasOnline ? `已移除 ${name}（在线，已断开其连接）` : `已移除 ${name}（离线）` });
           break;
         }
         case 'run:exec': {
@@ -384,7 +386,7 @@ module.exports = function setupBizWs({ wss, store, runner, config, auth, ipCount
         ipCounter.release(ip);
       }
       auditWrite('ws.disconnect', peer.nick, ip, { via: peer.via });
-      broadcastPresence();
+      if (!peer.guest && !peer.invisible) broadcastPresence();
     });
     ws.on('error', () => {});
   });

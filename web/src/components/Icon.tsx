@@ -23,6 +23,7 @@ warn:'M12 3 2 21h20ZM12 9v5m0 3v.3', grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM
 minus:'M5 12h14',globe:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18',
 table:'M3 4h18v16H3zM3 9h18M3 14h18M9 9v11',
   exit: 'M10 4H4v16h6m4-13 5 5-5 5m-6-5h11',
+  hidden: 'M3 3l18 18M9.5 5.4A11 11 0 0 1 12 5c6.6 0 10 7 10 7a20 20 0 0 1-3.2 4.2M6.3 6.3A18 18 0 0 0 2 12s3.4 7 10 7c1.9 0 3.6-.6 5-1.4M10 10a3 3 0 0 0 4 4',
   refresh: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
 } as const;
 export type Glyph = keyof typeof paths;

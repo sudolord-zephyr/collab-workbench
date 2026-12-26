@@ -112,11 +112,13 @@ module.exports = function createAuth({ config, store }) {
   }
 
   /* ---------- token 签发 / 校验 ---------- */
-  function issueToken(name) {
+  function issueToken(name, { invisible = false } = {}) {
     const now = Date.now();
     const payload = {
       v: 1,
       n: safeName(name),
+      // 隐身属于单次登录，同名的其他设备不受影响。旧会话默认公开在线状态。
+      ...(invisible ? { invisible: true } : {}),
       iat: now,
       exp: now + TTL_MS,
       jti: crypto.randomBytes(8).toString('hex'),
@@ -153,12 +155,12 @@ module.exports = function createAuth({ config, store }) {
     return u ? { name: u.name, color: u.color, role: u.role } : null;
   }
   /** token 有效但用户被移除过：自动补建（token 无状态，等价于旧版口令可重新登录） */
-  function touchUser(name) {
+  function touchUser(name, invisible = false) {
     const n = safeName(name);
     if (!n) return null;
     const u = userOf(n);
     if (u) return u;
-    const created = store.upsertUser(n);
+    const created = store.upsertUser(n, { invisible });
     return { name: created.name, color: created.color, role: created.role };
   }
 
@@ -300,7 +302,7 @@ module.exports = function createAuth({ config, store }) {
         };
       }
       let user = null;
-      try { user = touchUser(r.payload.n); } catch { user = null; }
+      try { user = touchUser(r.payload.n, r.payload.invisible === true); } catch { user = null; }
       if (!user) return { ok: false, reason: 'invalid', code: 'unauthorized', msg: '登录凭据无效，请重新登录' };
       return { ok: true, via: 'token', user, payload: r.payload };
     }
@@ -328,6 +330,7 @@ module.exports = function createAuth({ config, store }) {
     }
     req.user = r.user;
     req.authVia = r.via;
+    req.invisible = r.payload?.invisible === true;
     // 访客只读：显式 GET 白名单之外一律拒绝（写操作/隐藏页面）
     if (r.user.guest && !guestpolicy.isGuestHttpAllowed(req.method, req.path)) {
       return res.status(403).json({ ok: false, code: 'guest-readonly', error: 'guest-readonly', msg: '访客为只读模式' });
@@ -358,7 +361,7 @@ module.exports = function createAuth({ config, store }) {
       const r = verifyToken(token);
       if (!r.ok) return { ok: false, reason: r.reason };
       let user = null;
-      try { user = touchUser(r.payload.n); } catch { user = null; }
+      try { user = touchUser(r.payload.n, r.payload.invisible === true); } catch { user = null; }
       if (!user) return { ok: false, reason: 'invalid' };
       return { ok: true, via: 'token', user, payload: r.payload };
     }

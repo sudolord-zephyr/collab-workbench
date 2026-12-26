@@ -156,6 +156,7 @@
   font-size:12px; background:#151c28; border-top:1px solid var(--wb-border);
 }
 .wb-status .dot.ok { background:var(--wb-mint); box-shadow:none }
+.wb-status .wb-invisible { display:inline-flex; align-items:center; gap:4px; color:var(--wb-accent) }
 .wb-status b { max-width:42%; font-weight:500 }
 .wb-curtain { position:absolute; inset:0; background:#03060d66; z-index:30; border:none }
 @media(max-width:1120px) {
