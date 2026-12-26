@@ -8,6 +8,8 @@
 
 ---
 
+**想让队友在你关机后继续协作？** 从「设置 → 配置服务器」开始，按[服务器部署指南](docs/服务器部署指南.md)把一个项目部署到自己的域名下。[下载 9 页 PDF](https://github.com/sudolord-zephyr/collab-workbench/releases/download/v2.8.3/Server-Deployment.zh-CN.pdf)
+
 ## 功能特性
 
 - **v2.8.3 公网切换** 切换前会验证临时隧道。Cloudflare 返回 HTTP 429 时保留局域网连接，倒计时结束后可手动重试。[下载 Windows 版](https://github.com/sudolord-zephyr/collab-workbench/releases/latest) · [更新说明](docs/更新说明-v2.8.3.md)
@@ -133,7 +135,9 @@ npm run build:exe          # 产物：dist\工作台.exe
 
 ## 云服务器部署与双向同步
 
-如果不想依赖 Cloudflare 快速隧道（避免 429 限流），可以把整个管家部署到自己的 Linux 云服务器：
+使用安装向导部署单个项目时，请按[服务器部署指南](docs/服务器部署指南.md)配置域名和 HTTPS。该方案无需对公网开放工作台端口段。
+
+需要在云端管理多个工作台并进行双向同步时，可以在 Linux 云服务器上部署整个管家。
 
 - 云端：Node 24 + systemd 运行工作台管家；管理页仍只监听云端 `127.0.0.1:8080`，本机用 SSH 隧道访问；安全组只放行 SSH 与工作台端口段（18000+）。
 - 公网直连：云端「设置 → 公网访问 → 本机公网地址」填 `http://公网IP`，公网模式工作台即为 `http://IP:端口`。
