@@ -89,10 +89,13 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
     const doc = new Y.Doc();
     const text = doc.getText('code');
     const abs = path.join(WORKSPACE, room);
+    // Y.Text 和 Monaco 都用 LF 计算字符偏移，保存时再还原文件的换行约定。
+    let eol = '\n';
     try {
       if (fs.existsSync(abs)) {
         const raw = fs.readFileSync(abs, 'utf8');
-        if (raw) text.insert(0, raw);
+        eol = raw.match(/\r\n?|\n/)?.[0] || '\n';
+        if (raw) text.insert(0, raw.replace(/\r\n?/g, '\n'));
       }
     } catch (e) {
       console.error('[collab] 读取文件失败，按空文档处理', room, e.message);
@@ -103,7 +106,7 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
       clearTimeout(entry.saveTimer);
       entry.saveTimer = setTimeout(() => {
         try {
-          const content = text.toString();
+          const content = text.toString().replace(/\r\n?|\n/g, eol);
           if (!entry.warnedSize && Buffer.byteLength(content, 'utf8') > TEXT_WARN_BYTES) {
             entry.warnedSize = true;
             console.warn('[collab] 房间文本超过 2MB（仅告警，不限制）:', room);
@@ -212,10 +215,14 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
         try {
           ws.send(JSON.stringify({ t: 'state', u: u8ToB64(Y.encodeStateAsUpdate(doc)) }));
           const frames = [];
+          const clientIds = [];
           for (const s of rooms.get(room) || []) {
-            if (s !== ws && s._aware) frames.push(s._aware);
+            if (s !== ws && s._aware) {
+              frames.push(s._aware);
+              clientIds.push(s._awareId ?? null);
+            }
           }
-          ws.send(JSON.stringify({ t: 'peers', us: frames }));
+          ws.send(JSON.stringify({ t: 'peers', us: frames, clientIds }));
         } catch (e) {
           console.error('[collab] 发送 state 失败', e.message);
         }
@@ -231,6 +238,7 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
       } else if (msg.t === 'a') {
         // 仅隐藏实时光标和选区，仍正常收发文档更新与接收队友光标。
         if (invisible || typeof msg.u !== 'string') return;
+        if (Number.isSafeInteger(msg.clientId) && msg.clientId >= 0) ws._awareId = msg.clientId;
         ws._aware = msg.u;
         broadcast(room, { t: 'a', u: msg.u, from: ws._nick }, ws);
       }
@@ -243,7 +251,10 @@ module.exports = function setupCollab({ wss, WORKSPACE, config, auth, ipCounter,
         if (set.size === 0) rooms.delete(room);
       }
       if (ipCounter) ipCounter.release(ip);
-      if (!invisible) broadcast(room, { t: 'peer-left' }, ws);
+      // 重连的新连接可能已经到达，旧连接迟到的 close 不能清掉新光标。
+      if (invisible || ws._guest) return;
+      if (ws._awareId != null && Array.from(set || []).some(s => s._awareId === ws._awareId)) return;
+      broadcast(room, { t: 'peer-left', clientId: ws._awareId }, ws);
     });
     ws.on('error', () => {});
   });

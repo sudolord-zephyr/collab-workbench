@@ -4,6 +4,7 @@ import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { MonacoBinding } from 'y-monaco';
 import { ensureMonacoEnv } from '../lib/monacoSetup';
 import { CollabConn, type CollabStatus } from '../lib/yroom';
+import { bindCodeCursors, setCodeActive } from '../lib/codeCursors';
 import { Icon } from './Icon';
 import { biz } from '../lib/ws';
 import { langOf } from '../lib/util';
@@ -46,6 +47,7 @@ monaco.editor.defineTheme('workbench-ink', {
 
 interface Props {
   rel: string;
+  active: boolean;
   positions: Map<string, monaco.editor.ICodeEditorViewState>;
   user: UserLite;
   onGoRun: (id: string) => void;
@@ -73,7 +75,7 @@ function syncView(st: CollabStatus): { cls: string; text: string; title: string 
 }
 
 /** 协同代码/论文编辑器（Monaco + Yjs 房间） */
-export default function Editor({ rel, positions, user, onGoRun, onPending, readOnly, plainReadOnly }: Props) {
+export default function Editor({ rel, active, positions, user, onGoRun, onPending, readOnly, plainReadOnly }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const connRef = useRef<CollabConn | null>(null);
@@ -100,7 +102,7 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
     const editor = monaco.editor.create(host, {
       model: null,
       language: langOf(rel),
-      theme: isInk() ? 'workbench-ink' : 'workbench', lineHeight: 22, padding: { top: 12 },
+      theme: isInk() ? 'workbench-ink' : 'workbench', lineHeight: 22, padding: { top: 22 },
       automaticLayout: true,
       fontSize: 14,
       minimap: { enabled: false },
@@ -115,12 +117,14 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
 
     const uri = monaco.Uri.parse(`file:///mw/${rel}`);
     const model = monaco.editor.createModel('', langOf(rel), uri);
+    if (!plainReadOnly) model.setEOL(monaco.editor.EndOfLineSequence.LF);
     editor.setModel(model);
     modelRef.current = model;
     const saved = positions.get(rel);
     const restore = () => { if (saved) editor.restoreViewState(saved); };
 
     let conn: CollabConn | null = null;
+    let disposeCursors: (() => void) | undefined;
     if (plainReadOnly) {
       // 只读目录（materials/paper）文本：直接读取内容，不参与协同写
       setSync('open');
@@ -138,18 +142,26 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
       // 同步状态：不阻塞编辑，断线时继续本地可编辑，重连后自动合并
       conn.onStatus = (st) => { if (alive) setSync(st); };
       let initial = true;
+      let editedBeforeSync = false;
       conn.onSynced = () => {
         if (!alive) return;
-        if (initial) restore();
+        if (initial && !editedBeforeSync) {
+          if (saved) restore();
+          else editor.setPosition({ lineNumber: 1, column: 1 });
+        }
         initial = false;
         setSync('open');
         onPending(rel, false);
       };
       conn.ydoc.on('update', (_data, origin) => {
-        if (alive && origin !== 'remote' && !conn?.synced) onPending(rel, true);
+        if (alive && origin !== 'remote' && !conn?.synced) {
+          editedBeforeSync = true;
+          onPending(rel, true);
+        }
       });
       try {
         bindingRef.current = new MonacoBinding(conn.ydoc.getText('code'), model, new Set([editor]), conn.awareness);
+        disposeCursors = bindCodeCursors(editor, host, conn);
       } catch (e) {
         console.error('[editor] binding create fail', e);
       }
@@ -163,6 +175,7 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
       if (conn) {
         conn.onStatus = undefined;
         conn.onSynced = undefined;
+        disposeCursors?.();
         try { bindingRef.current?.destroy(); } catch { /* noop */ }
         conn.destroy();
       }
@@ -173,6 +186,12 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
       modelRef.current = null;
     };
   }, [rel, user, readOnly, plainReadOnly, onPending, positions]);
+
+  useEffect(() => {
+    if (sync === 'open' && !readOnly && connRef.current && editorRef.current) {
+      setCodeActive(connRef.current, editorRef.current, active);
+    }
+  }, [active, sync, readOnly, rel]);
 
   const canRun = /^code\/.+\.(py|m)$/.test(rel);
   const sv = syncView(sync);
@@ -223,7 +242,7 @@ export default function Editor({ rel, positions, user, onGoRun, onPending, readO
           <span className="banner-text">读取文件失败：{loadErr}</span>
         </div>
       )}
-      <div ref={hostRef} className="ed-host" />
+      <div ref={hostRef} className="ed-host" data-sync={sync} />
     </div>
   );
 }

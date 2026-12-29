@@ -631,7 +631,8 @@ export default function App() {
                   {!file ? <TreeError msg={treeErr || '未找到文件，请刷新文件树'} onRetry={() => { void refreshTree(); }}/> :
                     file.size > 2 * 1024 * 1024 ? <OversizeFile file={file}/> :
                     <React.Suspense fallback={<EditorLoading/>}>
-                      <Editor positions={positions.current} rel={path} user={user} readOnly={guestMode || plain} plainReadOnly={plain}
+                      <Editor positions={positions.current} rel={path} user={user} active={view === 'editor' && path === rel}
+                        readOnly={guestMode || plain} plainReadOnly={plain}
                         onPending={trackPending} onGoRun={id => {
                           setRunId(id); setFocus(false); setRunView('output'); setLarge(false);
                         }}/>

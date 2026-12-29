@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, rmSync, realpathSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,9 @@ async function until(read, label) {
 test('隐身不计在线，保留协作权限，按登录会话独立处理', { timeout: 40000 }, async t => {
   const temp = realpathSync(tmpdir());
   const dir = mkdtempSync(join(temp, 'wb-invisible-'));
+  const windowsFile = join(dir, 'workspace', 'code', 'windows.txt');
+  mkdirSync(dirname(windowsFile), { recursive: true });
+  writeFileSync(windowsFile, '第一行\r\nsecond\r\nthird');
   const portServer = createServer().listen(0, host);
   await once(portServer, 'listening');
   const port = portServer.address().port;
@@ -118,7 +121,7 @@ test('隐身不计在线，保留协作权限，按登录会话独立处理', { 
   const room = 'code/example.txt';
   const editor = await joinAs(standard, room);
   const second = await joinAs(hidden, room);
-  second.send({ t: 'a', u: 'private-cursor' });
+  second.send({ t: 'a', clientId: 50, u: 'private-cursor' });
   const y = new Y.Doc();
   y.getText('code').insert(0, '编辑正常');
   second.send({ t: 'u', u: Buffer.from(Y.encodeStateAsUpdate(y)).toString('base64') });
@@ -126,11 +129,40 @@ test('隐身不计在线，保留协作权限，按登录会话独立处理', { 
   Y.applyUpdate(copy, Buffer.from((await editor.next('u')).u, 'base64'));
   assert.equal(copy.getText('code').toString(), '编辑正常');
   assert.equal(editor.messages.some(m => m.t === 'a'), false);
-  editor.send({ t: 'a', u: 'public-cursor' });
+  editor.send({ t: 'a', clientId: 51, u: 'public-cursor' });
   assert.equal((await second.next('a')).u, 'public-cursor');
   editor.send({ t: 'init' });
   assert.deepEqual((await editor.next('peers')).us, []);
   copy.destroy(); y.destroy();
+
+  // 新成员收到已有光标。重连先于旧连接关闭时，其他成员不应看到光标消失。
+  const resumed = await joinAs(standard, room);
+  assert.deepEqual(resumed.snapshot.clientIds, [51]);
+  assert.deepEqual(resumed.snapshot.us, ['public-cursor']);
+  resumed.send({ t: 'a', clientId: 51, u: 'after-reconnect' });
+  assert.equal((await second.next('a')).u, 'after-reconnect');
+  editor.socket.close();
+  await once(editor.socket, 'close');
+  second.send({ t: 'init' });
+  const refreshed = await second.next('peers');
+  assert.deepEqual(refreshed.clientIds, [51]);
+  assert.deepEqual(refreshed.us, ['after-reconnect']);
+  assert.equal(second.messages.some(m => m.t === 'peer-left'), false);
+  resumed.socket.close();
+  assert.equal((await second.next('peer-left')).clientId, 51);
+
+  // 共享文本统一使用 LF，Windows 文件写回后仍然保留 CRLF。
+  const windows = await joinAs(standard, 'code/windows.txt');
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Buffer.from((await windows.next('state')).u, 'base64'));
+  const text = doc.getText('code');
+  assert.equal(text.toString(), '第一行\nsecond\nthird');
+  const state = Y.encodeStateVector(doc);
+  text.insert(text.toString().indexOf('third'), '插入\n');
+  windows.send({ t: 'u', u: Buffer.from(Y.encodeStateAsUpdate(doc, state)).toString('base64') });
+  await until(() => readFileSync(windowsFile, 'utf8') === '第一行\r\nsecond\r\n插入\r\nthird', 'Windows 文件保存');
+  doc.destroy();
+  windows.socket.close();
 
   const normal = await login('小林', false);
   const other = await joinAs(normal);

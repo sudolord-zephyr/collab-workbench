@@ -8,7 +8,7 @@
  * - 状态外露：connecting / syncing / open / offline / error / closed，供编辑器提示。
  */
 import * as Y from 'yjs';
-import { Awareness, encodeAwarenessUpdate, applyAwarenessUpdate } from 'y-protocols/awareness';
+import { Awareness, encodeAwarenessUpdate, applyAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness';
 import { getSession } from './session';
 import { wsBase } from './util';
 
@@ -70,12 +70,9 @@ export class CollabConn {
       this.send({ t: 'u', u: u8ToB64(update) });
     });
 
-    // 本地 awareness 变化 → 发送
-    this.awareness.on('update', ({ added, updated, removed }, origin) => {
-      if (origin === 'remote' || !this.synced || this.ws?.readyState !== WebSocket.OPEN) return;
-      const changed = [...added, ...updated, ...removed];
-      if (changed.length === 0) return;
-      this.send({ t: 'a', u: u8ToB64(encodeAwarenessUpdate(this.awareness, changed)) });
+    // 只发送本机状态，不能用其他成员的超时通知覆盖本机在服务端缓存的光标。
+    this.awareness.on('update', (_, origin) => {
+      if (origin === 'local' && this.synced) this.broadcastAwareness();
     });
   }
 
@@ -180,17 +177,25 @@ export class CollabConn {
         Y.applyUpdate(this.ydoc, b64ToU8(msg.u), 'remote');
         this.synced = true;
         this.flushPending();
-        this.broadcastAwareness();
+        // 重连时递增时钟，让刚清除过旧光标的客户端也能立即接收同一位置。
+        this.awareness.setLocalState(this.awareness.getLocalState());
         this.setStatus('open');
         this.onSynced?.();
       } else if (msg.t === 'peers') {
+        // 本机断线期间可能错过队友离开。兼容没有 ID 的旧服务器及旧客户端。
+        if (Array.isArray(msg.clientIds) && msg.clientIds.every(Number.isSafeInteger)) {
+          const live = new Set(msg.clientIds);
+          const gone = [...this.awareness.getStates().keys()].filter(id => id !== this.awareness.clientID && !live.has(id));
+          if (gone.length) removeAwarenessStates(this.awareness, gone, 'remote');
+        }
         (msg.us || []).forEach((f: string) => applyAwarenessUpdate(this.awareness, b64ToU8(f), 'remote'));
+      } else if (msg.t === 'peer-left' && Number.isSafeInteger(msg.clientId) && msg.clientId !== this.awareness.clientID) {
+        removeAwarenessStates(this.awareness, [msg.clientId], 'remote');
       } else if (msg.t === 'u') {
         Y.applyUpdate(this.ydoc, b64ToU8(msg.u), 'remote');
       } else if (msg.t === 'a') {
         applyAwarenessUpdate(this.awareness, b64ToU8(msg.u), 'remote');
       }
-      // peer-left：服务端会通过 peers/awareness 收敛，这里无需额外处理
     } catch (e) {
       console.error('[collab] apply fail', e);
     }
@@ -217,8 +222,8 @@ export class CollabConn {
   /** 重连成功后重播本地 awareness（让队友重新看到我的光标/选区） */
   private broadcastAwareness(): void {
     try {
-      const changed = [this.awareness.clientID];
-      this.send({ t: 'a', u: u8ToB64(encodeAwarenessUpdate(this.awareness, changed)) });
+      const clientId = this.awareness.clientID;
+      this.send({ t: 'a', clientId, u: u8ToB64(encodeAwarenessUpdate(this.awareness, [clientId])) });
     } catch (e) {
       console.error('[collab] awareness broadcast fail', e);
     }

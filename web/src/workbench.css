@@ -109,6 +109,32 @@
 .wb-tab .wb-icon { padding:4px }
 .wb-editors { min-height:0; flex:1 }
 .wb-editor { height:100% }
+.ed-host[data-cursor-room] .monaco-editor .cursors-layer > .cursor {
+  background-color:var(--my-caret,var(--wb-accent))!important;
+}
+.monaco-editor .wb-peer-caret {
+  width:2px; height:22px; margin-left:-1px; border-radius:2px;
+  color:var(--peer-color); background:currentColor; box-shadow:0 0 5px currentColor;
+  pointer-events:none; user-select:none; z-index:2;
+}
+.ed-host:not([data-sync="open"]) .wb-peer-caret { opacity:0 }
+.wb-peer-caret::before {
+  content:""; position:absolute; top:0; left:-1px; width:5px; height:4px;
+  border-radius:1px; background:currentColor;
+}
+.wb-peer-caret > span {
+  position:absolute; bottom:100%; left:0; padding:0 6px; border-radius:5px 5px 5px 0;
+  max-width:128px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  color:#111122; background:var(--peer-color); font:600 11px/18px "Segoe UI","Microsoft YaHei UI",sans-serif;
+  box-shadow:0 2px 7px #07071a55; opacity:0; transform:translateY(2px);
+  transition:opacity .2s,transform .22s var(--ease);
+}
+.wb-peer-caret.show-name > span { opacity:1; transform:none }
+.wb-peer-caret.right-edge > span { left:auto; right:0; border-radius:5px 5px 0 5px }
+.wb-peer-caret.below > span { top:100%; bottom:auto; border-radius:0 5px 5px 5px }
+.wb-peer-caret.below.right-edge > span { border-radius:5px 0 5px 5px }
+html[data-motion=off] .wb-peer-caret > span { transition:none }
+@media(prefers-reduced-motion:reduce) { .wb-peer-caret > span { transition:none } }
 .wb-code .ed-bar {
   position:absolute; right:9px; top:0; height:45px; max-width:166px;
   gap:9px; padding:0; border:0; flex-wrap:nowrap; background:none;
